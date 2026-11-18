@@ -16,7 +16,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="preload" as="image" href="login_logo_circle.png">
     <link rel="preload" as="image" href="login_bg.jpg">
-    <link rel="stylesheet" href="style.css?v=48">
+    <link rel="stylesheet" href="style.css?v=56">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -240,6 +240,10 @@
                 <button class="header-btn" id="themeBtn" onclick="toggleThemePicker()" title="Theme Accent Color">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a7 7 0 0 0-7 7c0 2 1.5 3.5 3 4 1.5.5 2 1 2 2.5 0 .8.7 1.5 1.5 1.5h.5a7 7 0 0 0 0-14z"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/><circle cx="12" cy="6" r="1.5" fill="currentColor"/><circle cx="16" cy="8" r="1.5" fill="currentColor"/></svg>
                 </button>
+                <button class="header-btn" id="headerBookingBtn" onclick="navigateTo('bookings')" title="Website Bookings" style="position:relative;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 4H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    <span class="header-booking-bubble" id="headerBookingBubble" style="display:none;">0</span>
+                </button>
                 <button class="header-btn" id="notifBtn" onclick="toggleNotifications()" title="Notifications">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
                     <span class="notif-dot" id="notifDot"></span>
@@ -295,6 +299,11 @@
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
                     Vehicles
                 </a>
+                <a href="#" class="sidebar-link" data-page="bookings" onclick="navigateTo('bookings')">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 4H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    Website Bookings
+                    <span class="sidebar-booking-badge" id="sidebarBookingBadge" style="display:none;">0</span>
+                </a>
                 <a href="#" class="sidebar-link" data-page="billing" onclick="navigateTo('billing')">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
                     Billing
@@ -323,6 +332,10 @@
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
                     Install App / APK
                     <span class="sidebar-install-tag">GET APP</span>
+                </a>
+                <a href="#" class="sidebar-link" onclick="promptResetBookings(); closeSidebar();">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 21v-5h5"/></svg>
+                    Reset Bookings
                 </a>
 
                 <div class="sidebar-section-label">SUPPORT & LINKS</div>
@@ -701,6 +714,37 @@
                     </div>
                 </div>
 
+                <!-- Bills Quick Primary Options (Add Diesel Fuel, Create Bill, Add Driver Salary) -->
+                <div class="bills-quick-actions-bar">
+                    <button type="button" class="bqa-btn bqa-fuel" onclick="openFuelModal()" title="Add Diesel Fuel Fill-Up">
+                        <div class="bqa-icon">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 22V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M13 10h4a2 2 0 0 1 2 2v8"/><line x1="3" y1="22" x2="23" y2="22"/></svg>
+                        </div>
+                        <div class="bqa-text">
+                            <span class="bqa-title">Add Diesel Fuel</span>
+                            <span class="bqa-sub">Log liters &amp; rate</span>
+                        </div>
+                    </button>
+                    <button type="button" class="bqa-btn bqa-bill" onclick="openBillModal()" title="Create New Transport Bill">
+                        <div class="bqa-icon">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                        </div>
+                        <div class="bqa-text">
+                            <span class="bqa-title">Create Bill</span>
+                            <span class="bqa-sub">New customer trip</span>
+                        </div>
+                    </button>
+                    <button type="button" class="bqa-btn bqa-salary" onclick="openDriverSalaryModal()" title="Add Driver Salary Payout">
+                        <div class="bqa-icon">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M16 11h6m-3-3v6"/></svg>
+                        </div>
+                        <div class="bqa-text">
+                            <span class="bqa-title">Add Driver Salary</span>
+                            <span class="bqa-sub">Driver wage payout</span>
+                        </div>
+                    </button>
+                </div>
+
                 <!-- Driver Salary Quick Selection Box (Kumar, Saravanan, Thanda Padi) -->
                 <div class="driver-salary-quick-box">
                     <div class="dsq-left">
@@ -932,6 +976,86 @@
                     <div id="reportServiceSection" class="report-txn-list" style="display:none;"></div>
                 </div>
             </section>
+
+            <!-- ========== WEBSITE BOOKINGS PAGE ========== -->
+            <section class="page" id="page-bookings">
+                <div class="page-header">
+                    <div>
+                        <div style="display:inline-flex;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap;">
+                            <h2 class="page-title" style="margin-bottom:0;">Website Bookings</h2>
+                            <span class="live-realtime-pill" id="bookingsRealtimePill">
+                                <span class="live-pulse-dot"></span> Live Sync Active
+                            </span>
+                        </div>
+                        <p class="page-subtitle">Real-time customer bookings submitted via www.srimoorthytransport.in</p>
+                    </div>
+                    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                        <button type="button" class="btn-secondary-app" id="syncBookingsBtn" onclick="loadWebsiteBookings(true)" title="Fetch latest bookings from Supabase Cloud" style="display:inline-flex;align-items:center;gap:6px;font-weight:600;">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" class="sync-spin-icon" id="syncBookingsSpin"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+                            <span>Sync Now</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Web Bookings Metrics Cards -->
+                <div class="bookings-stat-grid">
+                    <div class="booking-stat-card bsc-primary">
+                        <div class="bsc-icon">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 4H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                        </div>
+                        <div class="bsc-info">
+                            <span class="bsc-label">Total Bookings</span>
+                            <span class="bsc-value" id="webStatTotal">0</span>
+                        </div>
+                    </div>
+                    <div class="booking-stat-card bsc-amber">
+                        <div class="bsc-icon">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                        </div>
+                        <div class="bsc-info">
+                            <span class="bsc-label">Pending Confirmation</span>
+                            <span class="bsc-value" id="webStatPending">0</span>
+                        </div>
+                    </div>
+                    <div class="booking-stat-card bsc-blue">
+                        <div class="bsc-icon">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                        </div>
+                        <div class="bsc-info">
+                            <span class="bsc-label">Confirmed / Active</span>
+                            <span class="bsc-value" id="webStatConfirmed">0</span>
+                        </div>
+                    </div>
+                    <div class="booking-stat-card bsc-green">
+                        <div class="bsc-icon">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                        </div>
+                        <div class="bsc-info">
+                            <span class="bsc-label">Estimated Revenue</span>
+                            <span class="bsc-value" id="webStatRevenue">₹0</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Search and Filters Bar -->
+                <div class="bookings-filter-bar">
+                    <div class="bookings-search-box">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <input type="text" id="bookingsSearchInput" placeholder="Search customer, phone, pickup, drop..." oninput="handleBookingsSearch(this.value)">
+                    </div>
+                    <div class="bookings-pill-filters" id="bookingsStatusFilters">
+                        <button type="button" class="bpf-pill active" onclick="setBookingsFilter('all', this)">All (<span id="countPillAll">0</span>)</button>
+                        <button type="button" class="bpf-pill" onclick="setBookingsFilter('pending', this)">Pending (<span id="countPillPending">0</span>)</button>
+                        <button type="button" class="bpf-pill" onclick="setBookingsFilter('confirmed', this)">Confirmed (<span id="countPillConfirmed">0</span>)</button>
+                        <button type="button" class="bpf-pill" onclick="setBookingsFilter('completed', this)">Completed (<span id="countPillCompleted">0</span>)</button>
+                    </div>
+                </div>
+
+                <!-- Bookings Feed Container -->
+                <div class="bookings-feed-container" id="bookingsFeedContainer">
+                    <!-- Rendered dynamically -->
+                </div>
+            </section>
         </main>
 
         <!-- Bottom Navigation (Floating Pill Dock) -->
@@ -975,9 +1099,16 @@
             </button>
         </nav>
 
-        <!-- Quick Add Menu (Create Bill & Add Fuel Only) -->
+        <!-- Quick Add Menu -->
         <div class="quick-add-overlay" id="quickAddOverlay" onclick="closeQuickAdd()"></div>
         <div class="quick-add-menu" id="quickAddMenu">
+            <button class="quick-add-item" onclick="closeQuickAdd(); navigateTo('bookings')" style="position:relative;">
+                <div class="qa-item-icon" style="background:rgba(59,130,246,0.15);color:#2563EB;">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M19 4H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                </div>
+                <span>Web Bookings</span>
+                <span class="nav-badge-pill" id="bottomNavBookingBadge" style="display:none;top:6px;right:6px;">0</span>
+            </button>
             <button class="quick-add-item" onclick="closeQuickAdd(); navigateTo('billing'); setTimeout(()=>document.getElementById('newBillBtn').click(), 300)">
                 <div class="qa-item-icon orange">
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
@@ -1889,6 +2020,7 @@
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                             <span>Pull Cloud to App</span>
                         </button>
+                    </div>
                     <div style="display:flex;gap:10px;margin-top:10px;">
                         <button type="button" class="btn-disconnect" id="supabaseDisconnectBtn" onclick="disconnectSupabase()" style="flex:1;margin-top:0;">Disconnect</button>
                         <button type="button" class="btn-disconnect" onclick="resetDatabase()" style="flex:1;margin-top:0;border-color:var(--red);color:var(--red);background:var(--red-light);font-weight:700;">🗑️ Reset Database</button>
@@ -2101,6 +2233,34 @@
         </div>
     </div>
 
+    <!-- Website Booking Detail & Action Modal -->
+    <div class="modal-overlay" id="bookingDetailModal" onclick="closeBookingDetailModal()">
+        <div class="modal modal-lg" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <div>
+                    <h3 class="modal-title" id="bdmTitle">Website Booking Details</h3>
+                    <p class="modal-subtitle" id="bdmSubtitle">Customer booking submitted via www.srimoorthytransport.in</p>
+                </div>
+                <button type="button" class="modal-close" onclick="closeBookingDetailModal()">✕</button>
+            </div>
+            <div class="modal-body" id="bdmBody">
+                <!-- Dynamically populated -->
+            </div>
+            <div class="modal-footer" id="bdmFooter" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+                <div style="display:flex;gap:8px;">
+                    <button type="button" class="btn-danger-app" id="bdmDeleteBtn" onclick="deleteCurrentModalBooking()">Delete Booking</button>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;">
+                    <button type="button" class="btn-secondary-app" onclick="closeBookingDetailModal()">Close</button>
+                    <button type="button" class="btn-primary-app" id="bdmConvertToBillBtn" onclick="convertCurrentModalBookingToBill()">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                        <span>Convert to Bill</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Command Palette (Ctrl+K) -->
     <div class="command-palette-overlay" id="commandPaletteOverlay" onclick="closeCommandPalette()" style="display:none;">
         <div class="command-palette" onclick="event.stopPropagation()">
@@ -2121,6 +2281,7 @@
     <!-- Toast -->
     <div class="toast-container" id="toastContainer"></div>
 
-    <script src="app.js?v=46"></script>
+    <script src="app.js?v=56"></script></script>
 </body>
 </html>
+

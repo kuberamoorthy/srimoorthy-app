@@ -186,3 +186,81 @@ ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS driver_salary_amount NUMERIC(1
 ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS driver_salary_status TEXT DEFAULT 'paid';
 ALTER TABLE public.bills ALTER COLUMN customer_name DROP NOT NULL;
 ALTER TABLE public.vehicles ADD COLUMN IF NOT EXISTS service_cost NUMERIC(12,2) DEFAULT 0;
+
+-- ========================================================
+-- 13. WEBSITE CUSTOMER BOOKINGS TABLE (www.srimoorthytransport.in)
+-- ========================================================
+CREATE TABLE IF NOT EXISTS public.bookings (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    booking_number TEXT NOT NULL UNIQUE,
+    source_website TEXT DEFAULT 'www.srimoorthytransport.in',
+    customer_name TEXT NOT NULL,
+    customer_phone TEXT NOT NULL,
+    customer_email TEXT,
+    pickup_location TEXT NOT NULL,
+    drop_location TEXT NOT NULL,
+    pickup_date DATE NOT NULL,
+    pickup_time TEXT,
+    service_type TEXT DEFAULT 'Household Shifting',
+    vehicle_type TEXT DEFAULT 'Tata Ace',
+    goods_description TEXT,
+    estimated_amount NUMERIC(12,2) DEFAULT 0,
+    status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'assigned', 'in_transit', 'completed', 'cancelled')),
+    assigned_vehicle_id UUID REFERENCES public.vehicles(id) ON DELETE SET NULL,
+    assigned_driver TEXT,
+    converted_bill_id UUID REFERENCES public.bills(id) ON DELETE SET NULL,
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 14. PUSH NOTIFICATION SUBSCRIPTIONS TABLE
+CREATE TABLE IF NOT EXISTS public.push_subscriptions (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    endpoint TEXT NOT NULL UNIQUE,
+    keys JSONB NOT NULL,
+    device_info TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 15. BOOKINGS INDEXES
+CREATE INDEX IF NOT EXISTS idx_bookings_date ON public.bookings(pickup_date DESC);
+CREATE INDEX IF NOT EXISTS idx_bookings_status ON public.bookings(status);
+CREATE INDEX IF NOT EXISTS idx_bookings_created_at ON public.bookings(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bookings_customer_phone ON public.bookings(customer_phone);
+
+-- 16. PERMISSIVE ACCESS FOR WEBSITE BOOKINGS & NOTIFICATIONS
+-- Disabling RLS ensures bookings from www.srimoorthytransport.in are 100% accessible to both website visitors and mobile app
+ALTER TABLE public.bookings DISABLE ROW LEVEL SECURITY;
+ALTER TABLE public.push_subscriptions DISABLE ROW LEVEL SECURITY;
+
+-- Safe Column Defaults for existing bookings table (prevents NOT-NULL constraint rejections)
+DO $$
+BEGIN
+    BEGIN
+        ALTER TABLE public.bookings ALTER COLUMN pickup_date SET DEFAULT CURRENT_DATE;
+        ALTER TABLE public.bookings ALTER COLUMN pickup_date DROP NOT NULL;
+    EXCEPTION WHEN OTHERS THEN NULL;
+    END;
+    BEGIN
+        ALTER TABLE public.bookings ALTER COLUMN pickup_location SET DEFAULT 'Kumbakonam';
+        ALTER TABLE public.bookings ALTER COLUMN pickup_location DROP NOT NULL;
+    EXCEPTION WHEN OTHERS THEN NULL;
+    END;
+    BEGIN
+        ALTER TABLE public.bookings ALTER COLUMN drop_location SET DEFAULT 'Pending Drop';
+        ALTER TABLE public.bookings ALTER COLUMN drop_location DROP NOT NULL;
+    EXCEPTION WHEN OTHERS THEN NULL;
+    END;
+END $$;
+
+-- 17. REALTIME ACTIVATION FOR BOOKINGS
+DO $$
+BEGIN
+    BEGIN
+        ALTER PUBLICATION supabase_realtime ADD TABLE public.bookings;
+    EXCEPTION WHEN OTHERS THEN NULL;
+    END;
+END $$;
+

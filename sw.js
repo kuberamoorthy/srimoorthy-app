@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sm-fleet-v22';
+const CACHE_NAME = 'sm-fleet-v36';
 const urlsToCache = [
     '/',
     '/index.html',
@@ -68,3 +68,4 @@ self.addEventListener('fetch', event => {
             })
     );
 });
+

@@ -1102,6 +1102,11 @@ function initApp() {
     // Initialize Supabase Cloud sync if configured
     initSupabase();
 
+    // Initialize Website Bookings Engine (real-time sync, badges & instant alerts)
+    if (typeof initWebsiteBookingsEngine === 'function') {
+        initWebsiteBookingsEngine();
+    }
+
     // Add welcome notification if first visit
     if (!getStore('sm_visited')) {
         addNotification('Welcome to Sri Moorthy Fleet Manager! 🚛', 'info');
@@ -1173,6 +1178,9 @@ function navigateTo(page) {
         if (typeof renderBills === 'function') renderBills();
     } else if (page === 'fuel') {
         if (typeof renderFuelLogs === 'function') renderFuelLogs();
+    } else if (page === 'bookings') {
+        if (typeof renderWebsiteBookings === 'function') renderWebsiteBookings();
+        if (typeof loadWebsiteBookings === 'function') loadWebsiteBookings(false);
     }
 }
 
@@ -6009,6 +6017,12 @@ function setupSupabaseRealtime() {
                 console.log('Realtime driver salary update detected');
                 await pullFromSupabase(false);
             })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, async (payload) => {
+                console.log('Realtime website booking update detected', payload);
+                if (typeof loadWebsiteBookings === 'function') {
+                    await loadWebsiteBookings(false);
+                }
+            })
             .subscribe();
     } catch (e) {
         console.warn('Realtime subscription warning:', e);
@@ -6758,4 +6772,828 @@ function triggerNativeInstall() {
         showToast('To install: Open in Android Chrome and tap "Install app" / "Add to Home screen" 📲', 'info');
     }
 }
+
+// ==========================================================================
+// WEBSITE BOOKINGS ENGINE (www.srimoorthytransport.in / Supabase Cloud)
+// ==========================================================================
+
+let websiteBookings = [];
+let currentBookingsFilter = 'all';
+let currentBookingsSearchQuery = '';
+let knownBookingIds = new Set();
+let isFirstBookingsLoad = true;
+let activeModalBookingId = null;
+
+function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+/**
+ * Play high-clarity 2-tone notification chime using Web Audio API
+ */
+function playBookingNotificationSound() {
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        if (ctx.state === 'suspended') {
+            ctx.resume();
+        }
+
+        // Tone 1: 880 Hz (A5)
+        const osc1 = ctx.createOscillator();
+        const gain1 = ctx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(880, ctx.currentTime);
+        gain1.gain.setValueAtTime(0, ctx.currentTime);
+        gain1.gain.linearRampToValueAtTime(0.35, ctx.currentTime + 0.02);
+        gain1.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+        osc1.connect(gain1);
+        gain1.connect(ctx.destination);
+        osc1.start(ctx.currentTime);
+        osc1.stop(ctx.currentTime + 0.19);
+
+        // Tone 2: 1320 Hz (E6)
+        const osc2 = ctx.createOscillator();
+        const gain2 = ctx.createGain();
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(1320, ctx.currentTime + 0.14);
+        gain2.gain.setValueAtTime(0, ctx.currentTime + 0.14);
+        gain2.gain.linearRampToValueAtTime(0.4, ctx.currentTime + 0.17);
+        gain2.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.42);
+        osc2.connect(gain2);
+        gain2.connect(ctx.destination);
+        osc2.start(ctx.currentTime + 0.14);
+        osc2.stop(ctx.currentTime + 0.43);
+    } catch (e) {
+        console.warn('Audio chime notice:', e);
+    }
+}
+
+/**
+ * Initialize Website Bookings Engine
+ */
+function initWebsiteBookingsEngine() {
+    // 1. Restore local cache for 0ms instant display
+    try {
+        const cached = localStorage.getItem('sm_website_bookings');
+        if (cached) {
+            websiteBookings = JSON.parse(cached);
+            if (Array.isArray(websiteBookings)) {
+                websiteBookings.forEach(b => {
+                    if (b && b.id) knownBookingIds.add(b.id);
+                });
+                updateBookingsBadges();
+                renderWebsiteBookings();
+            }
+        }
+    } catch (e) {
+        console.warn('Cached bookings restore notice:', e);
+    }
+
+    // 2. Fetch fresh bookings from cloud
+    loadWebsiteBookings(false);
+
+    // 3. Background periodic sync (every 6 seconds)
+    setInterval(() => {
+        loadWebsiteBookings(false);
+    }, 6000);
+
+    // 4. Tab visibility change & focus listener
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
+            loadWebsiteBookings(false);
+        }
+    });
+    window.addEventListener('focus', () => {
+        loadWebsiteBookings(false);
+    });
+}
+
+/**
+ * Fetch bookings from Supabase Cloud
+ */
+async function loadWebsiteBookings(manual = false) {
+    const spinIcon = document.getElementById('syncBookingsSpin');
+    if (spinIcon && manual) spinIcon.classList.add('spinning');
+
+    try {
+        let fetchedBookings = null;
+
+        // Channel A: Active supabaseClient
+        if (supabaseClient && isSupabaseConnected) {
+            try {
+                const { data, error } = await supabaseClient
+                    .from('bookings')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+                if (!error && Array.isArray(data)) {
+                    fetchedBookings = data;
+                }
+            } catch (supaErr) {
+                console.warn('supabaseClient bookings fetch notice, using REST fallback:', supaErr);
+            }
+        }
+
+        // Channel B: Direct Supabase REST API Fallback (Guaranteed zero-downtime)
+        if (!fetchedBookings) {
+            const endpoint = `${DEFAULT_SUPABASE_URL}/rest/v1/bookings?select=*&order=created_at.desc`;
+            const resp = await fetch(endpoint, {
+                headers: {
+                    'apikey': DEFAULT_SUPABASE_KEY,
+                    'Authorization': `Bearer ${DEFAULT_SUPABASE_KEY}`
+                }
+            });
+            if (resp.ok) {
+                fetchedBookings = await resp.json();
+            }
+        }
+
+        if (Array.isArray(fetchedBookings)) {
+            // Detect brand-new incoming bookings
+            const newArrivals = [];
+            fetchedBookings.forEach(b => {
+                if (b && b.id && !knownBookingIds.has(b.id)) {
+                    if (!isFirstBookingsLoad) {
+                        newArrivals.push(b);
+                    }
+                    knownBookingIds.add(b.id);
+                }
+            });
+
+            websiteBookings = fetchedBookings;
+
+            // Cache locally
+            try {
+                localStorage.setItem('sm_website_bookings', JSON.stringify(websiteBookings));
+            } catch (_) {}
+
+            // Trigger instant notification alert if new booking arrived
+            if (newArrivals.length > 0) {
+                playBookingNotificationSound();
+                if (navigator.vibrate) {
+                    try { navigator.vibrate([200, 100, 200]); } catch (_) {}
+                }
+                const latest = newArrivals[0];
+                const custName = latest.customer_name || 'New Customer';
+                const custPhone = latest.customer_phone || '';
+                const pickup = latest.pickup_location || 'Pickup';
+                const drop = latest.drop_location || 'Drop';
+                showToast(`🚨 New Website Booking! ${custName} (${custPhone}) • ${pickup} ➔ ${drop}`, 'success', 8000);
+
+                if ('Notification' in window && Notification.permission === 'granted') {
+                    try {
+                        new Notification(`🚨 New Booking: ${custName}`, {
+                            body: `Phone: ${custPhone}\nRoute: ${pickup} ➔ ${drop}\nAmount: ₹${latest.estimated_amount || 0}`,
+                            icon: 'logo.png'
+                        });
+                    } catch (_) {}
+                }
+            }
+
+            updateBookingsBadges();
+            renderWebsiteBookings();
+
+            if (manual) {
+                showToast(`Synced ${websiteBookings.length} website booking(s) from cloud! ☁️✅`, 'success');
+            }
+        }
+    } catch (e) {
+        console.error('loadWebsiteBookings error:', e);
+        if (manual) {
+            showToast('Unable to fetch bookings from cloud. Please check connection.', 'error');
+        }
+    } finally {
+        isFirstBookingsLoad = false;
+        if (spinIcon) spinIcon.classList.remove('spinning');
+    }
+}
+
+/**
+ * Update unread booking badges in bottom navigation, header, and sidebar
+ */
+function updateBookingsBadges() {
+    const pendingCount = websiteBookings.filter(b => (b.status || 'pending').toLowerCase() === 'pending').length;
+
+    // Bottom Navigation Badge
+    const navBadge = document.getElementById('bottomNavBookingBadge');
+    if (navBadge) {
+        if (pendingCount > 0) {
+            navBadge.textContent = pendingCount;
+            navBadge.style.display = 'inline-flex';
+        } else {
+            navBadge.style.display = 'none';
+        }
+    }
+
+    // Header Bubble
+    const headerBubble = document.getElementById('headerBookingBubble');
+    if (headerBubble) {
+        if (pendingCount > 0) {
+            headerBubble.textContent = pendingCount;
+            headerBubble.style.display = 'inline-flex';
+        } else {
+            headerBubble.style.display = 'none';
+        }
+    }
+
+    // Sidebar Badge
+    const sideBadge = document.getElementById('sidebarBookingBadge');
+    if (sideBadge) {
+        if (pendingCount > 0) {
+            sideBadge.textContent = pendingCount;
+            sideBadge.style.display = 'inline-flex';
+        } else {
+            sideBadge.style.display = 'none';
+        }
+    }
+}
+
+/**
+ * Filter status pill handler
+ */
+function setBookingsFilter(filter, el) {
+    currentBookingsFilter = filter;
+    document.querySelectorAll('.bpf-pill').forEach(btn => btn.classList.remove('active'));
+    if (el) el.classList.add('active');
+    renderWebsiteBookings();
+}
+
+/**
+ * Search input handler
+ */
+function handleBookingsSearch(query) {
+    currentBookingsSearchQuery = (query || '').toLowerCase().trim();
+    renderWebsiteBookings();
+}
+
+/**
+ * Render Website Bookings feed
+ */
+function renderWebsiteBookings() {
+    const container = document.getElementById('bookingsFeedContainer');
+    if (!container) return;
+
+    // Filter by status & search query
+    let filtered = [...websiteBookings];
+
+    if (currentBookingsFilter !== 'all') {
+        filtered = filtered.filter(b => (b.status || 'pending').toLowerCase() === currentBookingsFilter);
+    }
+
+    if (currentBookingsSearchQuery) {
+        filtered = filtered.filter(b => {
+            const name = (b.customer_name || '').toLowerCase();
+            const phone = (b.customer_phone || '').toLowerCase();
+            const email = (b.customer_email || '').toLowerCase();
+            const pickup = (b.pickup_location || '').toLowerCase();
+            const drop = (b.drop_location || '').toLowerCase();
+            const num = (b.booking_number || '').toLowerCase();
+            const vehicle = (b.vehicle_type || '').toLowerCase();
+            const goods = (b.goods_description || '').toLowerCase();
+            return name.includes(currentBookingsSearchQuery) ||
+                phone.includes(currentBookingsSearchQuery) ||
+                email.includes(currentBookingsSearchQuery) ||
+                pickup.includes(currentBookingsSearchQuery) ||
+                drop.includes(currentBookingsSearchQuery) ||
+                num.includes(currentBookingsSearchQuery) ||
+                vehicle.includes(currentBookingsSearchQuery) ||
+                goods.includes(currentBookingsSearchQuery);
+        });
+    }
+
+    // Update Overview Stats
+    const totalCount = websiteBookings.length;
+    const pendingCount = websiteBookings.filter(b => (b.status || 'pending').toLowerCase() === 'pending').length;
+    const confirmedCount = websiteBookings.filter(b => ['confirmed', 'assigned', 'in_transit'].includes((b.status || '').toLowerCase())).length;
+    const completedCount = websiteBookings.filter(b => (b.status || '').toLowerCase() === 'completed').length;
+    const totalRevenue = websiteBookings.reduce((sum, b) => sum + (Number(b.estimated_amount) || 0), 0);
+
+    const elTotal = document.getElementById('webStatTotal');
+    const elPending = document.getElementById('webStatPending');
+    const elConfirmed = document.getElementById('webStatConfirmed');
+    const elRevenue = document.getElementById('webStatRevenue');
+
+    if (elTotal) elTotal.textContent = totalCount;
+    if (elPending) elPending.textContent = pendingCount;
+    if (elConfirmed) elConfirmed.textContent = confirmedCount;
+    if (elRevenue) elRevenue.textContent = formatCurrency(totalRevenue);
+
+    // Update pill counters
+    const cpAll = document.getElementById('countPillAll');
+    const cpPending = document.getElementById('countPillPending');
+    const cpConfirmed = document.getElementById('countPillConfirmed');
+    const cpCompleted = document.getElementById('countPillCompleted');
+
+    if (cpAll) cpAll.textContent = totalCount;
+    if (cpPending) cpPending.textContent = pendingCount;
+    if (cpConfirmed) cpConfirmed.textContent = confirmedCount;
+    if (cpCompleted) cpCompleted.textContent = completedCount;
+
+    // If empty
+    if (filtered.length === 0) {
+        container.innerHTML = `
+            <div class="bookings-empty-state">
+                <div class="bookings-empty-icon">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 4H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                </div>
+                <div class="bookings-empty-title">${currentBookingsSearchQuery || currentBookingsFilter !== 'all' ? 'No Matching Bookings' : 'No Website Bookings Yet'}</div>
+                <p class="bookings-empty-desc">
+                    ${currentBookingsSearchQuery || currentBookingsFilter !== 'all'
+                        ? 'No bookings match your current search or status filter. Try clearing filters.'
+                        : 'Customer bookings submitted through www.srimoorthytransport.in will automatically appear here in real time.'}
+                </p>
+                ${!currentBookingsSearchQuery && currentBookingsFilter === 'all' ? `
+                    <div style="margin-top:16px;">
+                        <a href="https://srimoorthy.vercel.app/booking.html" target="_blank" class="btn-primary-app" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
+                            <span>Open Booking Website</span>
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                        </a>
+                    </div>
+                ` : ''}
+            </div>
+        `;
+        return;
+    }
+
+    // Render booking cards
+    container.innerHTML = filtered.map(b => {
+        const status = (b.status || 'pending').toLowerCase();
+        const initial = (b.customer_name || 'C').charAt(0).toUpperCase();
+        const phone = b.customer_phone || '';
+        const cleanPhone = phone.replace(/[^0-9]/g, '');
+        const timeFormatted = formatBookingDate(b.created_at);
+        const pickupDateFormatted = b.pickup_date ? formatDate(b.pickup_date) : 'Today';
+        const pickupTime = b.pickup_time || 'Anytime';
+        const estAmount = Number(b.estimated_amount) || 0;
+
+        // WhatsApp Chat Link
+        const waText = encodeURIComponent(
+            `Hello ${b.customer_name},\nThis is Sri Moorthy Transport regarding your booking #${b.booking_number} from ${b.pickup_location} to ${b.drop_location}. We have received your trip details!`
+        );
+        const waLink = `https://wa.me/91${cleanPhone}?text=${waText}`;
+
+        return `
+            <div class="booking-feed-card" id="card-${b.id}">
+                <!-- Card Header -->
+                <div class="bfc-header">
+                    <div class="bfc-header-left">
+                        <span class="bfc-ref-num">${escapeHtml(b.booking_number || 'SM-BK')}</span>
+                        <span class="bfc-source-tag">
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                            Website Live Booking
+                        </span>
+                    </div>
+                    <div class="bfc-header-right">
+                        <span class="bfc-time-tag">${timeFormatted}</span>
+                        <span class="bfc-status-badge status-${status}">${status}</span>
+                    </div>
+                </div>
+
+                <!-- Customer Row with Big Green CALL CUSTOMER Button -->
+                <div class="bfc-customer-row">
+                    <div class="bfc-customer-left">
+                        <div class="bfc-avatar">${initial}</div>
+                        <div class="bfc-cust-meta">
+                            <div class="bfc-customer-name">${escapeHtml(b.customer_name || 'Customer')}</div>
+                            <a href="tel:${cleanPhone}" class="bfc-customer-phone-link" title="Tap to call ${escapeHtml(phone)}">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                                <span>${escapeHtml(phone || 'No phone')}</span>
+                            </a>
+                            ${b.customer_email ? `<span class="bfc-customer-email">${escapeHtml(b.customer_email)}</span>` : ''}
+                        </div>
+                    </div>
+                    <div class="bfc-customer-actions">
+                        <a href="tel:${cleanPhone}" class="btn-call-customer" title="Call ${escapeHtml(b.customer_name || 'Customer')} directly on phone">
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                            <span>Call Customer</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Trip Route Box (Origin -> Destination) -->
+                <div class="bfc-route-box">
+                    <div class="bfc-route-flow">
+                        <div class="bfc-route-point">
+                            <span class="bfc-point-dot origin"></span>
+                            <div class="bfc-point-info">
+                                <span class="bfc-point-label">Pickup Location (From)</span>
+                                <span class="bfc-point-name">${escapeHtml(b.pickup_location || 'Kumbakonam')}</span>
+                            </div>
+                        </div>
+                        <div class="bfc-route-arrow">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+                        </div>
+                        <div class="bfc-route-point">
+                            <span class="bfc-point-dot dest"></span>
+                            <div class="bfc-point-info">
+                                <span class="bfc-point-label">Drop Location (To)</span>
+                                <span class="bfc-point-name">${escapeHtml(b.drop_location || 'Pending')}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bfc-schedule-box">
+                        <span class="bfc-sched-date">📅 ${pickupDateFormatted}</span>
+                        <span class="bfc-sched-time">⏰ ${escapeHtml(pickupTime)}</span>
+                    </div>
+                </div>
+
+                <!-- Meta Strip (Vehicle, Service, Fare) -->
+                <div class="bfc-meta-strip">
+                    <span class="bfc-meta-chip">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+                        ${escapeHtml(b.vehicle_type || 'Tata Ace')}
+                    </span>
+                    <span class="bfc-meta-chip">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+                        ${escapeHtml(b.service_type || 'Household Shifting')}
+                    </span>
+                    ${estAmount > 0 ? `
+                        <span class="bfc-meta-chip revenue">
+                            ₹${estAmount.toLocaleString('en-IN')}
+                        </span>
+                    ` : ''}
+                </div>
+
+                <!-- Goods / Items description if provided -->
+                ${b.goods_description ? `
+                    <div class="bfc-goods-box">
+                        <strong>📦 Cargo / Items:</strong> ${escapeHtml(b.goods_description)}
+                    </div>
+                ` : ''}
+
+                <!-- Customer Notes if provided -->
+                ${b.notes ? `
+                    <div class="bfc-goods-box" style="border-left-color:#F59E0B;background:rgba(245,158,11,0.06);">
+                        <strong>📝 Customer Notes:</strong> ${escapeHtml(b.notes)}
+                    </div>
+                ` : ''}
+
+                <!-- Card Footer Actions -->
+                <div class="bfc-footer">
+                    <div class="bfc-footer-left">
+                        <label style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin-right:4px;">Status:</label>
+                        <select class="bfc-status-select" onchange="updateBookingStatus('${b.id}', this.value)">
+                            <option value="pending" ${status === 'pending' ? 'selected' : ''}>⏳ Pending</option>
+                            <option value="confirmed" ${status === 'confirmed' ? 'selected' : ''}>✅ Confirmed</option>
+                            <option value="assigned" ${status === 'assigned' ? 'selected' : ''}>🚛 Assigned</option>
+                            <option value="completed" ${status === 'completed' ? 'selected' : ''}>🎉 Completed</option>
+                            <option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>❌ Cancelled</option>
+                        </select>
+                    </div>
+                    <div class="bfc-footer-right">
+                        <a href="${waLink}" target="_blank" rel="noopener noreferrer" class="btn-bfc-wa" title="Chat with customer on WhatsApp">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2z"/></svg>
+                            <span>WhatsApp</span>
+                        </a>
+                        <button type="button" class="btn-bfc-bill" onclick="convertBookingToBill('${b.id}')" title="Convert this booking into a Bill invoice">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                            <span>+ Bill</span>
+                        </button>
+                        <button type="button" class="btn-bfc-details" onclick="openBookingDetailModal('${b.id}')" title="View complete details">
+                            Details
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+/**
+ * Format relative / short booking timestamp
+ */
+function formatBookingDate(isoString) {
+    if (!isoString) return 'Recent';
+    try {
+        const d = new Date(isoString);
+        if (isNaN(d.getTime())) return 'Recent';
+        const now = new Date();
+        const diffMs = now - d;
+        const diffMin = Math.floor(diffMs / 60000);
+        if (diffMin < 1) return 'Just now';
+        if (diffMin < 60) return `${diffMin}m ago`;
+        const diffHours = Math.floor(diffMin / 60);
+        if (diffHours < 24) return `${diffHours}h ago`;
+        return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    } catch (_) {
+        return 'Recent';
+    }
+}
+
+/**
+ * Update booking status in Supabase Cloud
+ */
+async function updateBookingStatus(id, newStatus) {
+    const booking = websiteBookings.find(b => b.id === id);
+    if (!booking) return;
+
+    booking.status = newStatus;
+    updateBookingsBadges();
+    renderWebsiteBookings();
+
+    try {
+        if (supabaseClient && isSupabaseConnected) {
+            await supabaseClient
+                .from('bookings')
+                .update({ status: newStatus, updated_at: new Date().toISOString() })
+                .eq('id', id);
+        } else {
+            await fetch(`${DEFAULT_SUPABASE_URL}/rest/v1/bookings?id=eq.${id}`, {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'apikey': DEFAULT_SUPABASE_KEY,
+                    'Authorization': `Bearer ${DEFAULT_SUPABASE_KEY}`
+                },
+                body: JSON.stringify({ status: newStatus, updated_at: new Date().toISOString() })
+            });
+        }
+        showToast(`Booking #${booking.booking_number} marked as ${newStatus}`, 'info');
+    } catch (e) {
+        console.error('updateBookingStatus error:', e);
+        showToast('Status updated locally', 'info');
+    }
+}
+
+/**
+ * Convert a Website Booking directly into an official Bill
+ */
+function convertBookingToBill(id) {
+    const booking = websiteBookings.find(b => b.id === id);
+    if (!booking) {
+        showToast('Booking not found', 'error');
+        return;
+    }
+
+    // 1. Open billing page and open bill modal
+    navigateTo('billing');
+    openBillModal();
+
+    // 2. Pre-fill customer & trip details
+    setTimeout(() => {
+        const nameInput = document.getElementById('customerName');
+        const phoneInput = document.getElementById('customerPhone');
+        const fromSelect = document.getElementById('fromLocation');
+        const toInput = document.getElementById('toLocation');
+        const rateInput = document.getElementById('billRate');
+        const totalInput = document.getElementById('totalAmount');
+        const notesInput = document.getElementById('billNotes');
+        const vehicleSelect = document.getElementById('billVehicle');
+
+        if (nameInput) nameInput.value = booking.customer_name || '';
+        if (phoneInput) phoneInput.value = booking.customer_phone || '';
+
+        // Match from location if options exist
+        if (fromSelect && booking.pickup_location) {
+            let matched = false;
+            for (let opt of fromSelect.options) {
+                if (opt.value.toLowerCase().includes(booking.pickup_location.toLowerCase())) {
+                    fromSelect.value = opt.value;
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) fromSelect.value = 'Kumbakonam';
+        }
+
+        // Set to location
+        if (toInput) toInput.value = booking.drop_location || '';
+
+        // Match vehicle if vehicle requested matches our fleet
+        if (vehicleSelect && booking.vehicle_type) {
+            const vReq = booking.vehicle_type.toLowerCase();
+            for (let opt of vehicleSelect.options) {
+                if (opt.text.toLowerCase().includes(vReq) || opt.text.toLowerCase().includes('ace')) {
+                    vehicleSelect.value = opt.value;
+                    break;
+                }
+            }
+        }
+
+        // Set estimated amount
+        if (booking.estimated_amount > 0) {
+            if (rateInput) rateInput.value = booking.estimated_amount;
+            if (totalInput) totalInput.value = booking.estimated_amount;
+        }
+
+        // Set notes with reference
+        if (notesInput) {
+            const extra = [
+                `Web Booking Ref: ${booking.booking_number}`,
+                booking.service_type ? `Service: ${booking.service_type}` : '',
+                booking.goods_description ? `Goods: ${booking.goods_description}` : '',
+                booking.notes ? `Customer Notes: ${booking.notes}` : ''
+            ].filter(Boolean).join(' | ');
+            notesInput.value = extra;
+        }
+
+        showToast(`Pre-filled bill with website booking details for ${booking.customer_name}! 📋⚡`, 'success');
+    }, 250);
+}
+
+/**
+ * Open Booking Detail Modal
+ */
+function openBookingDetailModal(id) {
+    const booking = websiteBookings.find(b => b.id === id);
+    if (!booking) return;
+
+    activeModalBookingId = id;
+    const modal = document.getElementById('bookingDetailModal');
+    const title = document.getElementById('bdmTitle');
+    const body = document.getElementById('bdmBody');
+    if (!modal || !body) return;
+
+    if (title) title.textContent = `Booking #${booking.booking_number || 'SM-BK'}`;
+
+    const cleanPhone = (booking.customer_phone || '').replace(/[^0-9]/g, '');
+    const waText = encodeURIComponent(
+        `Hello ${booking.customer_name},\nThis is Sri Moorthy Transport regarding your booking #${booking.booking_number}!`
+    );
+    const waLink = `https://wa.me/91${cleanPhone}?text=${waText}`;
+
+    body.innerHTML = `
+        <div style="display:flex;flex-direction:column;gap:18px;">
+            <!-- Customer Call Banner -->
+            <div style="background:linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%);border:1.5px solid #6EE7B7;border-radius:14px;padding:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:12px;">
+                    <div style="width:48px;height:48px;border-radius:50%;background:#10B981;color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;">
+                        ${(booking.customer_name || 'C').charAt(0).toUpperCase()}
+                    </div>
+                    <div>
+                        <div style="font-size:18px;font-weight:800;color:#065F46;">${escapeHtml(booking.customer_name || 'Customer')}</div>
+                        <a href="tel:${cleanPhone}" style="color:#047857;font-weight:700;font-size:14px;text-decoration:none;">📞 ${escapeHtml(booking.customer_phone || '')}</a>
+                    </div>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;">
+                    <a href="tel:${cleanPhone}" class="btn-call-customer" style="padding:10px 18px;">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                        <span>Call Customer</span>
+                    </a>
+                    <a href="${waLink}" target="_blank" class="btn-bfc-wa" style="padding:10px 16px;border-radius:12px;">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2z"/></svg>
+                        <span>WhatsApp</span>
+                    </a>
+                </div>
+            </div>
+
+            <!-- Route and Timing Details -->
+            <div style="background:var(--bg-hover,#F8FAFC);border:1px solid var(--border);border-radius:14px;padding:16px;">
+                <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;margin-bottom:10px;letter-spacing:0.5px;">Trip Routing</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                    <div>
+                        <div style="font-size:11px;color:#059669;font-weight:700;">🟢 PICKUP (FROM)</div>
+                        <div style="font-size:15px;font-weight:800;color:var(--text-primary);margin-top:2px;">${escapeHtml(booking.pickup_location || '-')}</div>
+                    </div>
+                    <div>
+                        <div style="font-size:11px;color:#DC2626;font-weight:700;">🔴 DROP (TO)</div>
+                        <div style="font-size:15px;font-weight:800;color:var(--text-primary);margin-top:2px;">${escapeHtml(booking.drop_location || '-')}</div>
+                    </div>
+                </div>
+                <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--border);display:flex;gap:20px;flex-wrap:wrap;">
+                    <div>
+                        <span style="font-size:11px;color:var(--text-muted);">Pickup Date:</span>
+                        <div style="font-size:13.5px;font-weight:700;color:var(--text-primary);">${booking.pickup_date ? formatDate(booking.pickup_date) : '-'}</div>
+                    </div>
+                    <div>
+                        <span style="font-size:11px;color:var(--text-muted);">Preferred Time:</span>
+                        <div style="font-size:13.5px;font-weight:700;color:#2563EB;">${escapeHtml(booking.pickup_time || 'Anytime')}</div>
+                    </div>
+                    <div>
+                        <span style="font-size:11px;color:var(--text-muted);">Vehicle Type:</span>
+                        <div style="font-size:13.5px;font-weight:700;color:var(--text-primary);">${escapeHtml(booking.vehicle_type || 'Tata Ace')}</div>
+                    </div>
+                    <div>
+                        <span style="font-size:11px;color:var(--text-muted);">Estimated Fare:</span>
+                        <div style="font-size:15px;font-weight:900;color:#059669;">₹${(Number(booking.estimated_amount) || 0).toLocaleString('en-IN')}</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cargo & Notes -->
+            ${booking.goods_description ? `
+                <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:14px;">
+                    <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);text-transform:uppercase;margin-bottom:4px;">📦 Cargo / Items Description</div>
+                    <div style="font-size:14px;color:var(--text-primary);line-height:1.5;">${escapeHtml(booking.goods_description)}</div>
+                </div>
+            ` : ''}
+
+            ${booking.notes ? `
+                <div style="background:rgba(245,158,11,0.06);border:1px solid rgba(245,158,11,0.3);border-radius:12px;padding:14px;">
+                    <div style="font-size:11.5px;font-weight:700;color:#B45309;text-transform:uppercase;margin-bottom:4px;">📝 Special Customer Notes</div>
+                    <div style="font-size:14px;color:var(--text-primary);line-height:1.5;">${escapeHtml(booking.notes)}</div>
+                </div>
+            ` : ''}
+
+            <!-- Status Selector in Modal -->
+            <div style="display:flex;align-items:center;gap:12px;">
+                <label style="font-weight:700;font-size:13px;color:var(--text-primary);">Booking Status:</label>
+                <select id="bdmStatusSelect" style="padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card-bg);color:var(--text-primary);font-weight:700;">
+                    <option value="pending" ${booking.status === 'pending' ? 'selected' : ''}>⏳ Pending</option>
+                    <option value="confirmed" ${booking.status === 'confirmed' ? 'selected' : ''}>✅ Confirmed</option>
+                    <option value="assigned" ${booking.status === 'assigned' ? 'selected' : ''}>🚛 Assigned</option>
+                    <option value="completed" ${booking.status === 'completed' ? 'selected' : ''}>🎉 Completed</option>
+                    <option value="cancelled" ${booking.status === 'cancelled' ? 'selected' : ''}>❌ Cancelled</option>
+                </select>
+                <button type="button" class="btn-secondary-app" onclick="saveModalStatusChange()" style="padding:7px 14px;font-weight:600;">Save Status</button>
+            </div>
+        </div>
+    `;
+
+    modal.classList.add('show');
+}
+
+function closeBookingDetailModal() {
+    const modal = document.getElementById('bookingDetailModal');
+    if (modal) modal.classList.remove('show');
+    activeModalBookingId = null;
+}
+
+function saveModalStatusChange() {
+    const select = document.getElementById('bdmStatusSelect');
+    if (!select || !activeModalBookingId) return;
+    updateBookingStatus(activeModalBookingId, select.value);
+    closeBookingDetailModal();
+}
+
+function convertCurrentModalBookingToBill() {
+    if (!activeModalBookingId) return;
+    const id = activeModalBookingId;
+    closeBookingDetailModal();
+    convertBookingToBill(id);
+}
+
+async function deleteCurrentModalBooking() {
+    if (!activeModalBookingId) return;
+    const id = activeModalBookingId;
+    closeBookingDetailModal();
+    await deleteWebsiteBooking(id);
+}
+
+/**
+ * Delete / Archive booking
+ */
+async function deleteWebsiteBooking(id) {
+    const booking = websiteBookings.find(b => b.id === id);
+    const ref = booking ? booking.booking_number : 'Booking';
+
+    if (!confirm(`Are you sure you want to delete website booking #${ref}?`)) {
+        return;
+    }
+
+    websiteBookings = websiteBookings.filter(b => b.id !== id);
+    try {
+        localStorage.setItem('sm_website_bookings', JSON.stringify(websiteBookings));
+    } catch (_) {}
+
+    updateBookingsBadges();
+    renderWebsiteBookings();
+
+    try {
+        if (supabaseClient && isSupabaseConnected) {
+            await supabaseClient.from('bookings').delete().eq('id', id);
+        } else {
+            await fetch(`${DEFAULT_SUPABASE_URL}/rest/v1/bookings?id=eq.${id}`, {
+                method: 'DELETE',
+                headers: {
+                    'apikey': DEFAULT_SUPABASE_KEY,
+                    'Authorization': `Bearer ${DEFAULT_SUPABASE_KEY}`
+                }
+            });
+        }
+        showToast(`Booking #${ref} removed`, 'info');
+    } catch (e) {
+        console.error('deleteWebsiteBooking error:', e);
+        showToast('Booking deleted locally', 'info');
+    }
+}
+
+/**
+ * Reset / Refresh bookings from sidebar
+ */
+function promptResetBookings() {
+    const choice = confirm(
+        "Website Bookings Options:\n\n" +
+        "Click 'OK' to clear local booking cache and re-fetch clean from cloud.\n" +
+        "Click 'Cancel' to keep current bookings."
+    );
+    if (choice) {
+        websiteBookings = [];
+        knownBookingIds.clear();
+        localStorage.removeItem('sm_website_bookings');
+        updateBookingsBadges();
+        renderWebsiteBookings();
+        loadWebsiteBookings(true);
+        showToast('Bookings cache reset. Fetching fresh cloud data...', 'info');
+    }
+}
+
+
 

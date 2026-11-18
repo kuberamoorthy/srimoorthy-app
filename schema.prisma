@@ -25,6 +25,7 @@ model Vehicle {
   bills     Bill[]
   fuelLogs  FuelLog[]
   salaries  DriverSalary[]
+  bookings  Booking[]
 
   @@map("vehicles")
 }
@@ -57,6 +58,8 @@ model Bill {
   notes         String?   @db.Text
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  bookings      Booking[]
 
   @@map("bills")
 }
@@ -104,4 +107,48 @@ model AppSetting {
   updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("app_settings")
+}
+
+// 6. WEBSITE BOOKINGS MODEL (www.srimoorthytransport.in)
+model Booking {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingNumber     String    @unique @map("booking_number") @db.Text
+  sourceWebsite     String    @default("www.srimoorthytransport.in") @map("source_website") @db.Text
+  customerName      String    @map("customer_name") @db.Text
+  customerPhone     String    @map("customer_phone") @db.Text
+  customerEmail     String?   @map("customer_email") @db.Text
+  pickupLocation    String    @map("pickup_location") @db.Text
+  dropLocation      String    @map("drop_location") @db.Text
+  pickupDate        DateTime  @map("pickup_date") @db.Date
+  pickupTime        String?   @map("pickup_time") @db.Text
+  serviceType       String    @default("Household Shifting") @map("service_type") @db.Text
+  vehicleType       String    @default("Tata Ace") @map("vehicle_type") @db.Text
+  goodsDescription  String?   @map("goods_description") @db.Text
+  estimatedAmount   Decimal   @default(0) @map("estimated_amount") @db.Decimal(12, 2)
+  status            String    @default("pending") @db.Text
+  assignedVehicleId String?   @map("assigned_vehicle_id") @db.Uuid
+  vehicle           Vehicle?  @relation(fields: [assignedVehicleId], references: [id], onDelete: SetNull)
+  assignedDriver    String?   @map("assigned_driver") @db.Text
+  convertedBillId   String?   @map("converted_bill_id") @db.Uuid
+  bill              Bill?     @relation(fields: [convertedBillId], references: [id], onDelete: SetNull)
+  notes             String?   @db.Text
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([pickupDate(sort: Desc)], map: "idx_bookings_date")
+  @@index([status], map: "idx_bookings_status")
+  @@index([createdAt(sort: Desc)], map: "idx_bookings_created_at")
+  @@map("bookings")
+}
+
+// 7. PUSH NOTIFICATION SUBSCRIPTIONS
+model PushSubscription {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  endpoint   String    @unique @db.Text
+  keys       Json
+  deviceInfo String?   @map("device_info") @db.Text
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("push_subscriptions")
 }

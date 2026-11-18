@@ -2661,7 +2661,7 @@ body.light-mode {
 
 .quick-add-menu {
     position: fixed;
-    bottom: calc(var(--bottom-nav-height) + 16px);
+    bottom: calc(var(--bottom-nav-height) + 28px);
     left: 50%;
     transform: translateX(-50%) translateY(20px);
     background: var(--bg-card);
@@ -2670,11 +2670,24 @@ body.light-mode {
     padding: 12px;
     z-index: 1801;
     display: flex;
-    gap: 12px;
+    gap: 10px;
+    max-width: calc(100vw - 24px);
     opacity: 0;
     pointer-events: none;
     transition: var(--transition);
-    box-shadow: 0 16px 40px rgba(15, 23, 42, 0.14);
+    box-shadow: 0 16px 40px rgba(15, 23, 42, 0.16);
+}
+
+@media (max-width: 560px) {
+    .quick-add-menu {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        width: min(340px, calc(100vw - 28px));
+        gap: 10px;
+    }
+    .quick-add-item {
+        padding: 14px 12px !important;
+    }
 }
 
 .quick-add-menu.show {
@@ -7145,7 +7158,869 @@ body.light-mode {
     }
 }
 
+/* ==========================================================================
+   BILLS QUICK ACTIONS TOOLBAR (Add Diesel Fuel, Create Bill, Add Driver Salary)
+   ========================================================================== */
+.bills-quick-actions-bar {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-bottom: 20px;
+}
 
+@media (max-width: 768px) {
+    .bills-quick-actions-bar {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+}
 
+.bqa-btn {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 18px;
+    border-radius: 14px;
+    border: 1.5px solid var(--border);
+    background: var(--card-bg);
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: var(--shadow-sm);
+    font-family: inherit;
+}
 
+.bqa-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.12);
+}
+
+.bqa-btn .bqa-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: transform 0.2s ease;
+}
+
+.bqa-btn:hover .bqa-icon {
+    transform: scale(1.08);
+}
+
+.bqa-btn .bqa-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.bqa-btn .bqa-title {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--text-primary);
+    letter-spacing: -0.2px;
+}
+
+.bqa-btn .bqa-sub {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+}
+
+/* Fuel Button */
+.bqa-fuel {
+    border-color: rgba(16, 185, 129, 0.35);
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.06) 0%, rgba(16, 185, 129, 0.01) 100%), var(--card-bg);
+}
+.bqa-fuel .bqa-icon {
+    background: #ECFDF5;
+    color: #059669;
+}
+.bqa-fuel:hover {
+    border-color: #10B981;
+}
+
+/* Create Bill Button */
+.bqa-bill {
+    border-color: rgba(239, 82, 38, 0.35);
+    background: linear-gradient(135deg, rgba(239, 82, 38, 0.06) 0%, rgba(239, 82, 38, 0.01) 100%), var(--card-bg);
+}
+.bqa-bill .bqa-icon {
+    background: #FFF7ED;
+    color: #EA580C;
+}
+.bqa-bill:hover {
+    border-color: #EF5226;
+}
+
+/* Driver Salary Button */
+.bqa-salary {
+    border-color: rgba(59, 130, 246, 0.35);
+    background: linear-gradient(135deg, rgba(59, 130, 246, 0.06) 0%, rgba(59, 130, 246, 0.01) 100%), var(--card-bg);
+}
+.bqa-salary .bqa-icon {
+    background: #EFF6FF;
+    color: #2563EB;
+}
+.bqa-salary:hover {
+    border-color: #3B82F6;
+}
+
+/* ==========================================================================
+   WEBSITE BOOKINGS BADGES & LIVE SYNC INDICATOR
+   ========================================================================== */
+.header-booking-bubble {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 9999px;
+    background: #EF4444;
+    color: #FFFFFF;
+    font-size: 10px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 0 0 2px var(--card-bg);
+    animation: badgePulse 2s infinite ease-in-out;
+}
+
+.sidebar-booking-badge {
+    margin-left: auto;
+    padding: 2px 7px;
+    border-radius: 9999px;
+    background: #EF4444;
+    color: #FFFFFF;
+    font-size: 10.5px;
+    font-weight: 800;
+    animation: badgePulse 2s infinite ease-in-out;
+}
+
+.nav-badge-pill {
+    position: absolute;
+    top: 3px;
+    right: 14px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 9999px;
+    background: #EF4444;
+    color: #FFFFFF;
+    font-size: 10px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 0 0 2px #FFFFFF;
+    animation: badgePulse 2s infinite ease-in-out;
+}
+
+[data-mode="dark"] .nav-badge-pill {
+    box-shadow: 0 0 0 2px #182234;
+}
+
+@keyframes badgePulse {
+    0%, 100% {
+        transform: scale(1);
+    }
+    50% {
+        transform: scale(1.15);
+    }
+}
+
+.live-realtime-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 9999px;
+    background: rgba(16, 185, 129, 0.12);
+    color: #059669;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+}
+
+.live-pulse-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10B981;
+    animation: pulseDot 1.6s infinite ease-in-out;
+}
+
+@keyframes pulseDot {
+    0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+    50% {
+        opacity: 0.35;
+        transform: scale(1.3);
+    }
+}
+
+.sync-spin-icon.spinning {
+    animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+/* ==========================================================================
+   WEBSITE BOOKINGS STAT GRID
+   ========================================================================== */
+.bookings-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    margin-bottom: 20px;
+}
+
+@media (max-width: 900px) {
+    .bookings-stat-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+@media (max-width: 500px) {
+    .bookings-stat-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.booking-stat-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 16px;
+    border-radius: 14px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.2s ease;
+}
+
+.booking-stat-card:hover {
+    transform: translateY(-2px);
+}
+
+.booking-stat-card .bsc-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.booking-stat-card.bsc-primary .bsc-icon {
+    background: rgba(239, 82, 38, 0.12);
+    color: #EF5226;
+}
+
+.booking-stat-card.bsc-amber .bsc-icon {
+    background: rgba(245, 158, 11, 0.12);
+    color: #D97706;
+}
+
+.booking-stat-card.bsc-blue .bsc-icon {
+    background: rgba(59, 130, 246, 0.12);
+    color: #2563EB;
+}
+
+.booking-stat-card.bsc-green .bsc-icon {
+    background: rgba(16, 185, 129, 0.12);
+    color: #059669;
+}
+
+.booking-stat-card .bsc-info {
+    display: flex;
+    flex-direction: column;
+}
+
+.booking-stat-card .bsc-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+
+.booking-stat-card .bsc-value {
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--text-primary);
+    line-height: 1.2;
+    margin-top: 2px;
+}
+
+/* ==========================================================================
+   WEBSITE BOOKINGS SEARCH & FILTER BAR
+   ========================================================================== */
+.bookings-filter-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+}
+
+.bookings-search-box {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    height: 44px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--card-bg);
+    flex: 1;
+    min-width: 260px;
+    box-shadow: var(--shadow-sm);
+}
+
+.bookings-search-box svg {
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+.bookings-search-box input {
+    border: none;
+    background: transparent;
+    outline: none;
+    width: 100%;
+    font-size: 13.5px;
+    color: var(--text-primary);
+    font-family: inherit;
+}
+
+.bookings-pill-filters {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.bpf-pill {
+    padding: 7px 14px;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background: var(--card-bg);
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.bpf-pill:hover {
+    border-color: var(--text-muted);
+    color: var(--text-primary);
+}
+
+.bpf-pill.active {
+    background: #0F172A;
+    color: #FFFFFF;
+    border-color: #0F172A;
+}
+
+[data-mode="dark"] .bpf-pill.active {
+    background: #38BDF8;
+    color: #0F172A;
+    border-color: #38BDF8;
+}
+
+/* ==========================================================================
+   BOOKING FEED CARDS
+   ========================================================================== */
+.bookings-feed-container {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.booking-feed-card {
+    background: var(--card-bg);
+    border: 1.5px solid var(--border);
+    border-radius: 18px;
+    padding: 20px;
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    position: relative;
+    overflow: hidden;
+}
+
+.booking-feed-card:hover {
+    box-shadow: 0 12px 30px -8px rgba(15, 23, 42, 0.12);
+    border-color: rgba(16, 185, 129, 0.45);
+}
+
+.booking-feed-card.highlight-new {
+    border-color: #10B981;
+    animation: flashBorder 2s ease-in-out;
+}
+
+@keyframes flashBorder {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    50% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.25); }
+}
+
+/* Card Header */
+.bfc-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+}
+
+.bfc-header-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.bfc-ref-num {
+    font-size: 14px;
+    font-weight: 800;
+    color: #EF5226;
+    letter-spacing: 0.5px;
+}
+
+.bfc-source-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(14, 165, 233, 0.1);
+    color: #0284C7;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.bfc-header-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.bfc-time-tag {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    font-weight: 500;
+}
+
+.bfc-status-badge {
+    padding: 4px 10px;
+    border-radius: 9999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: capitalize;
+}
+
+.bfc-status-badge.status-pending {
+    background: #FFFBEB;
+    color: #B45309;
+    border: 1px solid #FCD34D;
+}
+
+.bfc-status-badge.status-confirmed {
+    background: #EFF6FF;
+    color: #1D4ED8;
+    border: 1px solid #93C5FD;
+}
+
+.bfc-status-badge.status-completed {
+    background: #ECFDF5;
+    color: #047857;
+    border: 1px solid #6EE7B7;
+}
+
+.bfc-status-badge.status-cancelled {
+    background: #FEF2F2;
+    color: #B91C1C;
+    border: 1px solid #FCA5A5;
+}
+
+/* Customer Row */
+.bfc-customer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.bfc-customer-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.bfc-avatar {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #10B981 0%, #059669 100%);
+    color: #FFFFFF;
+    font-size: 18px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 10px rgba(16, 185, 129, 0.3);
+    flex-shrink: 0;
+}
+
+.bfc-cust-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.bfc-customer-name {
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--text-primary);
+    line-height: 1.2;
+}
+
+.bfc-customer-phone-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #059669;
+    text-decoration: none;
+    transition: color 0.15s ease;
+}
+
+.bfc-customer-phone-link:hover {
+    text-decoration: underline;
+    color: #047857;
+}
+
+.bfc-customer-email {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+/* Call Customer Button */
+.btn-call-customer {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: #10B981;
+    color: #FFFFFF !important;
+    font-size: 14.5px;
+    font-weight: 700;
+    padding: 10px 20px;
+    border-radius: 12px;
+    text-decoration: none !important;
+    box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.btn-call-customer svg {
+    width: 17px;
+    height: 17px;
+    stroke-width: 2.3;
+}
+
+.btn-call-customer:hover {
+    background: #059669;
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(16, 185, 129, 0.45);
+}
+
+.btn-call-customer:active {
+    transform: scale(0.97);
+}
+
+/* Route Box */
+.bfc-route-box {
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+[data-mode="dark"] .bfc-route-box {
+    background: rgba(255, 255, 255, 0.03);
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.bfc-route-flow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+    min-width: 240px;
+}
+
+.bfc-route-point {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    flex: 1;
+}
+
+.bfc-point-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-top: 5px;
+    flex-shrink: 0;
+}
+
+.bfc-point-dot.origin {
+    background: #10B981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+}
+
+.bfc-point-dot.dest {
+    background: #EF4444;
+    box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.2);
+}
+
+.bfc-point-info {
+    display: flex;
+    flex-direction: column;
+}
+
+.bfc-point-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    letter-spacing: 0.3px;
+}
+
+.bfc-point-name {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-primary);
+    line-height: 1.3;
+}
+
+.bfc-route-arrow {
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+.bfc-schedule-box {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    padding-left: 12px;
+    border-left: 1px solid var(--border);
+}
+
+.bfc-sched-date {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--text-primary);
+}
+
+.bfc-sched-time {
+    font-size: 12px;
+    font-weight: 600;
+    color: #2563EB;
+}
+
+/* Meta Strip */
+.bfc-meta-strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.bfc-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: var(--bg-hover, #F1F5F9);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+[data-mode="dark"] .bfc-meta-chip {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.bfc-meta-chip.revenue {
+    background: rgba(16, 185, 129, 0.12);
+    color: #059669;
+    font-weight: 800;
+    font-size: 13.5px;
+}
+
+.bfc-goods-box {
+    background: var(--bg-hover, #F8FAFC);
+    border-left: 3px solid #3B82F6;
+    border-radius: 0 8px 8px 0;
+    padding: 8px 12px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    line-height: 1.4;
+}
+
+[data-mode="dark"] .bfc-goods-box {
+    background: rgba(255, 255, 255, 0.03);
+}
+
+/* Card Footer Actions */
+.bfc-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    flex-wrap: wrap;
+}
+
+.bfc-footer-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.bfc-status-select {
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--card-bg);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 600;
+    outline: none;
+    cursor: pointer;
+}
+
+.bfc-footer-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.btn-bfc-wa {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: #25D366;
+    color: #FFFFFF !important;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none !important;
+    transition: background 0.18s ease;
+}
+
+.btn-bfc-wa:hover {
+    background: #20BD5A;
+}
+
+.btn-bfc-bill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: #EF5226;
+    color: #FFFFFF !important;
+    border: none;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.18s ease;
+}
+
+.btn-bfc-bill:hover {
+    background: #DC3E12;
+}
+
+.btn-bfc-details {
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--card-bg);
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.btn-bfc-details:hover {
+    color: var(--text-primary);
+    border-color: var(--text-muted);
+}
+
+/* Empty Bookings State */
+.bookings-empty-state {
+    text-align: center;
+    padding: 48px 24px;
+    background: var(--card-bg);
+    border: 1.5px dashed var(--border);
+    border-radius: 18px;
+}
+
+.bookings-empty-icon {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    background: rgba(239, 82, 38, 0.1);
+    color: #EF5226;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 14px;
+}
+
+.bookings-empty-title {
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--text-primary);
+    margin-bottom: 6px;
+}
+
+.bookings-empty-desc {
+    font-size: 13.5px;
+    color: var(--text-muted);
+    max-width: 440px;
+    margin: 0 auto;
+    line-height: 1.5;
+}
 

@@ -12,7 +12,15 @@ TRUNCATE TABLE public.fuel_logs CASCADE;
 TRUNCATE TABLE public.driver_salaries CASCADE;
 TRUNCATE TABLE public.vehicle_services CASCADE;
 
--- 3. RESET VEHICLES TO DEFAULT FLEET
+-- 3. DELETE ALL WEBSITE BOOKINGS
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM pg_tables WHERE schemaname = 'public' AND tablename = 'bookings') THEN
+        TRUNCATE TABLE public.bookings CASCADE;
+    END IF;
+END $$;
+
+-- 4. RESET VEHICLES TO DEFAULT FLEET
 DELETE FROM public.vehicles WHERE number NOT IN ('TN68C6003', 'TN68W2419', 'TN82K1945');
 
 INSERT INTO public.vehicles (name, number, type, color, status)
@@ -22,7 +30,7 @@ VALUES
     ('DOST+', 'TN82K1945', 'DOST+', '#10b981', 'active')
 ON CONFLICT (number) DO NOTHING;
 
--- 4. RESET APP SETTINGS COUNTER
+-- 5. RESET APP SETTINGS COUNTER
 DELETE FROM public.app_settings WHERE key = 'bill_counter';
 
 -- Verification Query:
