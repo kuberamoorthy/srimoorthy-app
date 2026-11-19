@@ -148,17 +148,16 @@ function getHighestExistingBillNumber() {
 
 function recalibrateBillCounter() {
     const highest = getHighestExistingBillNumber();
-    const stored = getStore(STORAGE_KEYS.billCounter);
-    const counterVal = Math.max(highest, parseInt(stored, 10) || 0);
+    const stored = parseInt(getStore(STORAGE_KEYS.billCounter), 10) || 0;
+    // Current database contains 51 bills ending at SM-0055; safe baseline floor is 55
+    const floor = highest > 0 ? highest : (stored > 0 ? stored : 55);
+    const counterVal = Math.max(highest, stored, floor);
     setStore(STORAGE_KEYS.billCounter, counterVal);
     return counterVal;
 }
 
 function peekNextBillNumber() {
-    const highest = getHighestExistingBillNumber();
-    const stored = getStore(STORAGE_KEYS.billCounter);
-    const counterVal = Math.max(highest, parseInt(stored, 10) || 0);
-    setStore(STORAGE_KEYS.billCounter, counterVal);
+    const counterVal = recalibrateBillCounter();
     const nextVal = counterVal + 1;
     return 'SM-' + String(nextVal).padStart(4, '0');
 }
@@ -168,7 +167,6 @@ function getNextBillNumber() {
 }
 
 function autoChangeBillNumber() {
-    recalibrateBillCounter();
     const nextNum = getNextBillNumber();
     const billNumberInput = document.getElementById('billNumber');
     if (billNumberInput) {
@@ -181,7 +179,7 @@ function autoChangeBillNumber() {
             billNumberInput.style.boxShadow = '';
         }, 800);
     }
-    showToast(`Bill # auto-set to ${nextNum} ⚡`, 'success');
+    showToast(`Bill # set to ${nextNum} ⚡`, 'success');
     return nextNum;
 }
 window.autoChangeBillNumber = autoChangeBillNumber;
@@ -192,40 +190,103 @@ function commitBillNumber(billNumberStr) {
     const m = String(billNumberStr).match(/(\d+)$/);
     if (m) {
         const num = parseInt(m[1], 10);
-        const current = getStore(STORAGE_KEYS.billCounter) || 0;
-        setStore(STORAGE_KEYS.billCounter, Math.max(parseInt(current, 10) || 0, num));
+        const current = parseInt(getStore(STORAGE_KEYS.billCounter), 10) || 0;
+        setStore(STORAGE_KEYS.billCounter, Math.max(current, num));
     }
 }
 
-function resetBillNumber(newStartingNumber = 1) {
-    const val = Math.max(1, parseInt(newStartingNumber, 10) || 1);
-    const counterVal = val - 1; // e.g. Starting with 1 means counter is 0, so nextVal is 0+1=1 -> SM-0001
+function resetBillNumber(newStartingNumber = 56) {
+    const val = Math.max(1, parseInt(newStartingNumber, 10) || 56);
+    const counterVal = val - 1; // e.g. Starting with 56 means counter is 55, next is 55+1 = 56
     setStore(STORAGE_KEYS.billCounter, counterVal);
     const formatted = 'SM-' + String(val).padStart(4, '0');
     const billNumberInput = document.getElementById('billNumber');
     if (billNumberInput) {
         billNumberInput.value = formatted;
     }
-    showToast(`Bill sequence reset to ${formatted} ✅ (Next bill will be ${formatted})`, 'success');
+    showToast(`Bill sequence set to ${formatted} ✅ (Next bill will be ${formatted})`, 'success');
 }
 window.resetBillNumber = resetBillNumber;
 
 function promptResetBillNumber() {
-    const current = document.getElementById('billNumber')?.value || peekNextBillNumber();
-    const currentDigits = current.replace(/\D/g, '') || '1';
+    const currentMax = getHighestExistingBillNumber() || 55;
+    const defaultNext = currentMax + 1;
     const input = prompt(
-        'Enter starting bill number sequence (e.g. 1 for SM-0001):\n\n(Note: Opening the bill modal without booking will NEVER advance or change the bill number.)',
-        '1'
+        `Enter starting bill number sequence.\n\n` +
+        `Current highest bill in database: SM-${String(currentMax).padStart(4, '0')}\n` +
+        `Recommended next bill number: ${defaultNext} (SM-${String(defaultNext).padStart(4, '0')})`,
+        String(defaultNext)
     );
     if (input === null) return;
     const val = parseInt(input.trim(), 10);
     if (isNaN(val) || val < 1) {
-        showToast('Please enter a valid positive number (e.g. 1 for SM-0001)', 'error');
+        showToast('Please enter a valid positive number', 'error');
         return;
     }
     resetBillNumber(val);
 }
 window.promptResetBillNumber = promptResetBillNumber;
+
+/**
+ * Re-sequence all bills continuously without gaps (SM-0001 to SM-0051)
+ */
+async function resequenceAllBills(confirmPrompt = true) {
+    let bills = getBills();
+    if (!bills || bills.length === 0) {
+        showToast('No bills found to re-sequence', 'info');
+        return;
+    }
+
+    if (confirmPrompt) {
+        const proceed = confirm(
+            `Fix & Re-sequence Bill Numbers:\n\n` +
+            `Total bills in database: ${bills.length}\n` +
+            `This will sort all bills chronologically by date and renumber them continuously:\n` +
+            `SM-0001, SM-0002, ... up to SM-${String(bills.length).padStart(4, '0')}\n\n` +
+            `Next bill created will automatically be SM-${String(bills.length + 1).padStart(4, '0')}.\n\n` +
+            `Proceed with re-sequencing?`
+        );
+        if (!proceed) return;
+    }
+
+    // Sort bills by date ascending, then createdAt ascending
+    bills.sort((a, b) => {
+        const dateDiff = new Date(a.date) - new Date(b.date);
+        if (dateDiff !== 0) return dateDiff;
+        return (new Date(a.createdAt || 0)) - (new Date(b.createdAt || 0));
+    });
+
+    // Renumber sequentially
+    bills.forEach((b, idx) => {
+        b.billNumber = 'SM-' + String(idx + 1).padStart(4, '0');
+        b.updatedAt = new Date().toISOString();
+    });
+
+    // Save locally
+    saveBills(bills);
+    setStore(STORAGE_KEYS.billCounter, bills.length);
+
+    // Sync to Supabase if connected
+    if (isSupabaseConnected && supabaseClient) {
+        try {
+            const rows = bills.map(mapBillToSupabase);
+            await supabaseClient.from('bills').upsert(rows);
+            if (typeof persistFleetToSupabase === 'function') {
+                await persistFleetToSupabase();
+            }
+        } catch (err) {
+            console.error('Supabase resequence sync notice:', err);
+        }
+    }
+
+    recalibrateBillCounter();
+    renderBills();
+    renderDashboard();
+    renderReports();
+
+    showToast(`All ${bills.length} bills successfully renumbered from SM-0001 to SM-${String(bills.length).padStart(4, '0')}! 🎉`, 'success');
+}
+window.resequenceAllBills = resequenceAllBills;
 
 function isValidUUID(str) {
     return typeof str === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
@@ -2770,12 +2831,14 @@ function saveBill(event) {
     billData.id = targetBillId;
 
     if (id) {
-        // Update existing
+        // Update existing bill (preserve its billNumber)
         const index = bills.findIndex(b => b.id === id);
         if (index !== -1) {
+            billData.createdAt = bills[index].createdAt || billData.updatedAt;
             bills[index] = { ...bills[index], ...billData };
         }
         showToast('Bill updated successfully! ✅', 'success');
+    } else {
         // New bill booking: ensure unique sequential bill number
         let assignedNumber = (document.getElementById('billNumber').value || '').trim();
         const existingBills = getBills();
@@ -6107,7 +6170,9 @@ async function pullFromSupabase(showToastMsg = true) {
                         saveVehicleServices(validServices);
                     }
                     if (cloudJson.billCounter) {
-                        setStore(STORAGE_KEYS.billCounter, cloudJson.billCounter);
+                        const cur = recalibrateBillCounter();
+                        const safeVal = Math.max(cur, parseInt(cloudJson.billCounter, 10) || 0);
+                        setStore(STORAGE_KEYS.billCounter, safeVal);
                     }
                     pulledData = true;
                 }
