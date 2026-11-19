@@ -3068,7 +3068,7 @@ function viewBill(billId) {
 
         <div style="text-align:center;margin-top:20px;padding-top:16px;border-top:2px dashed var(--border);font-size:12px;color:var(--text-muted);">
             Thank you for choosing Sri Moorthy Transport!<br>
-            www.srimoorthy.vercel.app
+            www.srimoorthytransport.in
         </div>
     </div>
 
@@ -3174,7 +3174,7 @@ function printBill(billId) {
 
         <div class="footer">
             Thank you for choosing Sri Moorthy Transport!<br>
-            www.srimoorthy.vercel.app
+            www.srimoorthytransport.in
         </div>
 
         <script>window.onload = () => window.print();<\/script>
@@ -3211,7 +3211,7 @@ function shareBillWhatsApp(billId) {
     text += `*Balance: ${formatCurrency(bill.balance)}*\n`;
     text += `━━━━━━━━━━━━━━━━━━\n`;
     text += `Sri Moorthy Transport\n`;
-    text += `📞 8940481999 | 🌐 srimoorthy.vercel.app`;
+    text += `📞 8940481999 | 🌐 www.srimoorthytransport.in`;
 
     const phoneNumber = bill.customerPhone ? bill.customerPhone.replace(/\D/g, '') : '';
     const waUrl = phoneNumber
@@ -6992,6 +6992,12 @@ function updateBookingsBadges() {
         }
     }
 
+    // Center FAB Notification Dot
+    const fabDot = document.getElementById('fabBookingDot');
+    if (fabDot) {
+        fabDot.style.display = pendingCount > 0 ? 'block' : 'none';
+    }
+
     // Header Bubble
     const headerBubble = document.getElementById('headerBookingBubble');
     if (headerBubble) {
@@ -7111,7 +7117,7 @@ function renderWebsiteBookings() {
                 </p>
                 ${!currentBookingsSearchQuery && currentBookingsFilter === 'all' ? `
                     <div style="margin-top:16px;">
-                        <a href="https://srimoorthy.vercel.app/booking.html" target="_blank" class="btn-primary-app" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
+                        <a href="https://www.srimoorthytransport.in/booking.html" target="_blank" class="btn-primary-app" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
                             <span>Open Booking Website</span>
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                         </a>

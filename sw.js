@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sm-fleet-v36';
+const CACHE_NAME = 'sm-fleet-v38';
 const urlsToCache = [
     '/',
     '/index.html',

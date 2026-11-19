@@ -1,6 +1,6 @@
 /**
  * Sri Moorthy Transport - Website Booking Integration Client
- * Add this script to: www.srimoorthytransport.in (or srimoorthy.vercel.app)
+ * Add this script to: www.srimoorthytransport.in
  * Automatically sends customer bookings to the owner's mobile app and triggers instant push alerts!
  */
 

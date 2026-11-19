@@ -1,5 +1,5 @@
 # Sri Moorthy Transport - Website to Mobile App Integration Guide
-**Domain:** `www.srimoorthytransport.in` (and `srimoorthy.vercel.app`)  
+**Domain:** `www.srimoorthytransport.in`  
 **Target:** Instant Push Notification & Live Sync to Sri Moorthy Mobile Fleet App
 
 ---

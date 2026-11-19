@@ -16,7 +16,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="preload" as="image" href="login_logo_circle.png">
     <link rel="preload" as="image" href="login_bg.jpg">
-    <link rel="stylesheet" href="style.css?v=56">
+    <link rel="stylesheet" href="style.css?v=58">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -339,9 +339,9 @@
                 </a>
 
                 <div class="sidebar-section-label">SUPPORT & LINKS</div>
-                <a href="https://srimoorthy.vercel.app" target="_blank" class="sidebar-link">
+                <a href="https://www.srimoorthytransport.in" target="_blank" rel="noopener noreferrer" class="sidebar-link" title="Open Official Website">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-                    Transport Website
+                    www.srimoorthytransport.in
                 </a>
                 <a href="tel:+918940481999" class="sidebar-link">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
@@ -1062,38 +1062,38 @@
         <nav class="bottom-nav" id="bottomNav">
             <button class="nav-tab active" data-page="dashboard" onclick="navigateTo('dashboard')" title="Dashboard / Home">
                 <svg width="22" height="22" viewBox="0 0 24 24" class="nav-icon home-icon" fill="currentColor">
-                    <path d="M12 2.5a1.5 1.5 0 0 0-1.02.42L3.6 8.7A1.5 1.5 0 0 0 3 9.85V19.5a2 2 0 0 0 2 2h4.5a1 1 0 0 0 1-1v-4.5a1.5 1.5 0 0 1 1.5-1.5h0a1.5 1.5 0 0 1 1.5 1.5V20.5a1 1 0 0 0 1 1H19a2 2 0 0 0 2-2V9.85a1.5 1.5 0 0 0-.6-1.15L13.02 2.92A1.5 1.5 0 0 0 12 2.5z"/>
+                    <path d="M12 2.6a1.5 1.5 0 0 0-1.02.43L3.6 8.78A1.5 1.5 0 0 0 3 9.92V19.5a2 2 0 0 0 2 2h4.5a1 1 0 0 0 1-1v-4.5a1.5 1.5 0 0 1 1.5-1.5h0a1.5 1.5 0 0 1 1.5 1.5V20.5a1 1 0 0 0 1 1H19a2 2 0 0 0 2-2V9.92a1.5 1.5 0 0 0-.6-1.14L13.02 3.03A1.5 1.5 0 0 0 12 2.6z"/>
                 </svg>
                 <span>Home</span>
             </button>
             <button class="nav-tab" data-page="vehicles" onclick="navigateTo('vehicles')" title="Fleet / Vehicles">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="nav-icon">
-                    <rect x="2" y="4" width="13" height="12" rx="2.5"/>
-                    <path d="M15 8h4.5a1 1 0 0 1 .8.4l2.2 2.8a1 1 0 0 1 .2.6V16h-7.7"/>
-                    <circle cx="6" cy="18" r="2.2" fill="currentColor"/>
-                    <circle cx="17.5" cy="18" r="2.2" fill="currentColor"/>
+                <svg width="23" height="23" viewBox="0 0 24 24" fill="none" class="nav-icon fleet-icon">
+                    <path d="M3 6a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 14 6v9H3V6z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M14 9h3.5a1.5 1.5 0 0 1 1.2.6l2 2.5a1.5 1.5 0 0 1 .3.9V15H14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <circle cx="6.5" cy="17.5" r="2.2" fill="currentColor"/>
+                    <circle cx="17.5" cy="17.5" r="2.2" fill="currentColor"/>
                 </svg>
                 <span>Fleet</span>
             </button>
-            <button class="nav-tab fab" onclick="openQuickAdd()" title="Power Operations" aria-label="Quick Power Operations">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
+            <button class="nav-tab fab" onclick="openQuickAdd()" title="Quick Power Actions" aria-label="Quick Power Actions">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
                     <line x1="12" y1="2" x2="12" y2="12"/>
                 </svg>
+                <span class="fab-badge-dot" id="fabBookingDot" style="display:none;"></span>
             </button>
             <button class="nav-tab" data-page="billing" onclick="navigateTo('billing')" title="Billing & Invoices">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="nav-icon">
-                    <path d="M6 2h12a2 2 0 0 1 2 2v16a1 1 0 0 1-1.6.8L15 18.5l-3 2.3-3-2.3-3.4 2.3A1 1 0 0 1 4 20V4a2 2 0 0 1 2-2z"/>
-                    <line x1="8" y1="8" x2="16" y2="8"/>
-                    <line x1="8" y1="12" x2="16" y2="12"/>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="nav-icon bills-icon">
+                    <path d="M5.5 3.5A1.5 1.5 0 0 1 7 2h10a1.5 1.5 0 0 1 1.5 1.5v16.5l-2.3-1.6-2.4 1.6-2.3-1.6-2.4 1.6-2.1-1.6V3.5z"/>
+                    <line x1="8.5" y1="8" x2="15.5" y2="8"/>
                 </svg>
                 <span>Bills</span>
             </button>
             <button class="nav-tab" data-page="reports" onclick="navigateTo('reports')" title="Fleet & Financial Reports">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="nav-icon">
-                    <line x1="18" y1="20" x2="18" y2="10"/>
-                    <line x1="12" y1="20" x2="12" y2="4"/>
-                    <line x1="6" y1="20" x2="6" y2="14"/>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" class="nav-icon report-icon">
+                    <line x1="6.5" y1="20" x2="6.5" y2="14"/>
+                    <line x1="12" y1="20" x2="12" y2="5"/>
+                    <line x1="17.5" y1="20" x2="17.5" y2="10"/>
                 </svg>
                 <span>Report</span>
             </button>
@@ -2201,7 +2201,7 @@
                             <p style="font-size:12px;color:var(--text-secondary);margin:6px 0 12px 0;">Official Microsoft & Google Chromium tool that turns this PWA into a signed, ready-to-install Android <code>.apk</code> installer file in 60 seconds.</p>
                             <div class="apk-steps-mini">
                                 <div>1. Open <strong>pwabuilder.com</strong></div>
-                                <div>2. Enter your live URL (e.g. <code>https://srimoorthy.vercel.app</code>)</div>
+                                <div>2. Enter your live URL (e.g. <code>https://www.srimoorthytransport.in</code>)</div>
                                 <div>3. Click <strong>"Package for Android"</strong> &rarr; <strong>"Download APK"</strong></div>
                             </div>
                             <a href="https://www.pwabuilder.com" target="_blank" rel="noopener noreferrer" class="btn-primary-app apk-action-link" style="text-decoration:none;display:inline-flex;justify-content:center;margin-top:10px;">
@@ -2281,7 +2281,7 @@
     <!-- Toast -->
     <div class="toast-container" id="toastContainer"></div>
 
-    <script src="app.js?v=56"></script></script>
+    <script src="app.js?v=58"></script>
 </body>
 </html>
 
