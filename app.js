@@ -1823,12 +1823,24 @@ function saveDriverSalaries(list) {
 }
 window.saveDriverSalaries = saveDriverSalaries;
 
-// Helper: Known drivers from system (Kumar, Saravanan, Thanda Padi guaranteed)
+// Helper: Known drivers from system (Kumar, Thanda Padi guaranteed)
 function getKnownDrivers() {
-    const known = new Set(['Kumar', 'Saravanan', 'Thanda Padi']);
-    getDriverSalaries().forEach(s => { if (s.driverName && s.driverName.trim()) known.add(s.driverName.trim()); });
-    getFuelLogs().forEach(f => { if (f.driver && f.driver.trim()) known.add(f.driver.trim()); });
-    getBills().forEach(b => { if (b.driverName && b.driverName.trim()) known.add(b.driverName.trim()); });
+    const known = new Set(['Kumar', 'Thanda Padi']);
+    getDriverSalaries().forEach(s => { 
+        if (s.driverName && s.driverName.trim() && s.driverName.trim().toLowerCase() !== 'saravanan') {
+            known.add(s.driverName.trim()); 
+        } 
+    });
+    getFuelLogs().forEach(f => { 
+        if (f.driver && f.driver.trim() && f.driver.trim().toLowerCase() !== 'saravanan') {
+            known.add(f.driver.trim()); 
+        } 
+    });
+    getBills().forEach(b => { 
+        if (b.driverName && b.driverName.trim() && b.driverName.trim().toLowerCase() !== 'saravanan') {
+            known.add(b.driverName.trim()); 
+        } 
+    });
     return Array.from(known).sort();
 }
 window.getKnownDrivers = getKnownDrivers;
@@ -1901,21 +1913,16 @@ window.closeDriverSalaryModal = closeDriverSalaryModal;
 function highlightPrimaryDriverCard(name) {
     const clean = (name || '').trim().toLowerCase();
     const isKumar = clean === 'kumar';
-    const isSaravanan = clean === 'saravanan';
     const isThanda = clean.includes('thanda');
 
     const kCard = document.getElementById('cardDriverKumar');
-    const sCard = document.getElementById('cardDriverSaravanan');
     const tCard = document.getElementById('cardDriverThandaPadi');
     if (kCard) kCard.classList.toggle('active', isKumar);
-    if (sCard) sCard.classList.toggle('active', isSaravanan);
     if (tCard) tCard.classList.toggle('active', isThanda);
 
     const kChk = document.getElementById('chkDriverKumar');
-    const sChk = document.getElementById('chkDriverSaravanan');
     const tChk = document.getElementById('chkDriverThandaPadi');
     if (kChk) kChk.checked = isKumar;
-    if (sChk) sChk.checked = isSaravanan;
     if (tChk) tChk.checked = isThanda;
 }
 window.highlightPrimaryDriverCard = highlightPrimaryDriverCard;

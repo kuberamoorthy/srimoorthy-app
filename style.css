@@ -5895,7 +5895,7 @@ body.light-mode {
 
 /* ===================================================
    DRIVER SALARY BUTTON BOX & PRIMARY DRIVER CARDS
-   (Kumar, Saravanan, Thanda Padi)
+   (Kumar, Thanda Padi)
    =================================================== */
 
 /* Header & Action Button */
@@ -6070,8 +6070,8 @@ body.light-mode {
 
 .ds-primary-drivers-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
 }
 
 .btn-primary-driver-card,

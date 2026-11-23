@@ -16,7 +16,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="preload" as="image" href="login_logo_circle.png">
     <link rel="preload" as="image" href="login_bg.jpg">
-    <link rel="stylesheet" href="style.css?v=59">
+    <link rel="stylesheet" href="style.css?v=60">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -749,7 +749,7 @@
                     </button>
                 </div>
 
-                <!-- Driver Salary Quick Selection Box (Kumar, Saravanan, Thanda Padi) -->
+                <!-- Driver Salary Quick Selection Box (Kumar, Thanda Padi) -->
                 <div class="driver-salary-quick-box">
                     <div class="dsq-left">
                         <div class="dsq-icon">
@@ -765,11 +765,6 @@
                             <span class="dsq-chk-pill"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><polyline points="20 6 9 17 4 12"/></svg></span>
                             <span class="dsq-avatar avatar-kumar">K</span>
                             <span class="dsq-name" style="color:#000000;font-weight:800;">Kumar</span>
-                        </button>
-                        <button type="button" class="btn-dsq-driver" onclick="openDriverSalaryModalWith('Saravanan')">
-                            <span class="dsq-chk-pill"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><polyline points="20 6 9 17 4 12"/></svg></span>
-                            <span class="dsq-avatar avatar-saravanan">S</span>
-                            <span class="dsq-name" style="color:#000000;font-weight:800;">Saravanan</span>
                         </button>
                         <button type="button" class="btn-dsq-driver" onclick="openDriverSalaryModalWith('Thanda Padi')">
                             <span class="dsq-chk-pill"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><polyline points="20 6 9 17 4 12"/></svg></span>
@@ -1465,14 +1460,14 @@
                 <form id="driverSalaryForm" onsubmit="saveDriverSalary(event)">
                     <input type="hidden" id="dsId">
                     
-                    <!-- 1-Click Primary Driver Selection Cards with Checkboxes (Kumar, Saravanan, Thanda Padi) -->
+                    <!-- 1-Click Primary Driver Selection Cards with Checkboxes (Kumar, Thanda Padi) -->
                     <div class="ds-primary-drivers-section">
                         <label class="ds-section-label" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;">
                             <span>
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.8" style="vertical-align:middle;margin-right:4px;"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
                                 Click Checkbox to Add Driver Name
                             </span>
-                            <span class="ds-label-hint">Kumar • Saravanan • Thanda Padi</span>
+                            <span class="ds-label-hint">Kumar • Thanda Padi</span>
                         </label>
                         <div class="ds-primary-drivers-grid">
                             <div class="driver-checkbox-card" id="cardDriverKumar" onclick="onDriverCardClick('Kumar', event)">
@@ -1487,21 +1482,6 @@
                                 <div class="driver-card-avatar avatar-kumar">K</div>
                                 <div class="driver-card-info">
                                     <span class="driver-card-name" style="color:#000000;font-weight:800;">Kumar</span>
-                                    <span class="driver-card-role">Fleet Driver</span>
-                                </div>
-                            </div>
-                            <div class="driver-checkbox-card" id="cardDriverSaravanan" onclick="onDriverCardClick('Saravanan', event)">
-                                <div class="driver-card-checkbox-box">
-                                    <input type="checkbox" id="chkDriverSaravanan" class="driver-select-chk-input" onclick="event.stopPropagation()" onchange="onDriverCheckboxToggle('Saravanan', this.checked)">
-                                    <span class="custom-driver-chk-ui">
-                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3.5">
-                                            <polyline points="20 6 9 17 4 12"/>
-                                        </svg>
-                                    </span>
-                                </div>
-                                <div class="driver-card-avatar avatar-saravanan">S</div>
-                                <div class="driver-card-info">
-                                    <span class="driver-card-name" style="color:#000000;font-weight:800;">Saravanan</span>
                                     <span class="driver-card-role">Fleet Driver</span>
                                 </div>
                             </div>
@@ -1864,7 +1844,6 @@
                         <select id="fuelDriver" required onchange="onFuelDriverChange()">
                             <option value="">Select Driver</option>
                             <option value="KUMAR">KUMAR</option>
-                            <option value="SARAVANAN">SARAVANAN</option>
                             <option value="THANDA PADI">THANDA PADI</option>
                             <option value="OWNER">OWNER</option>
                             <option value="OTHER">Other Driver (Type Below)...</option>
@@ -2285,7 +2264,7 @@
     <!-- Toast -->
     <div class="toast-container" id="toastContainer"></div>
 
-    <script src="app.js?v=59"></script>
+    <script src="app.js?v=60"></script>
 </body>
 </html>
 
