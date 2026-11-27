@@ -1150,12 +1150,23 @@ function initApp() {
     // Populate month filter
     populateMonthFilter();
 
-    // Render all pages
+    // Render active page (Dashboard) immediately for ultra-fast first paint
     renderDashboard();
-    renderVehicles();
-    renderBills();
-    renderFuelLogs();
-    renderReports();
+
+    // Defer non-active page renders to idle time so desktop thread stays instantaneous
+    const deferIdleInit = (typeof window.requestIdleCallback === 'function') 
+        ? window.requestIdleCallback 
+        : (cb) => setTimeout(cb, 120);
+
+    deferIdleInit(() => {
+        try {
+            if (typeof renderVehicles === 'function') renderVehicles();
+            if (typeof renderBills === 'function') renderBills();
+            if (typeof renderFuelLogs === 'function') renderFuelLogs();
+        } catch (e) {
+            console.warn('[Performance] Idle render note:', e);
+        }
+    });
 
     // Check notifications
     updateNotifications();
@@ -5923,6 +5934,38 @@ async function persistFleetToSupabase() {
     }
 }
 
+// Optimized view refresher that avoids freezing the UI on desktop/mobile
+function refreshActiveViews() {
+    if (typeof populateVehicleDropdowns === 'function') populateVehicleDropdowns();
+    if (currentPage === 'dashboard') {
+        renderDashboard();
+    } else if (currentPage === 'vehicles') {
+        if (typeof renderVehicles === 'function') renderVehicles();
+    } else if (currentPage === 'billing') {
+        if (typeof renderBills === 'function') renderBills();
+    } else if (currentPage === 'fuel') {
+        if (typeof renderFuelLogs === 'function') renderFuelLogs();
+    } else if (currentPage === 'reports') {
+        if (typeof renderReports === 'function') renderReports();
+    } else if (currentPage === 'bookings') {
+        if (typeof renderWebsiteBookings === 'function') renderWebsiteBookings();
+    }
+
+    // Lazy background-refresh non-active pages when the CPU/main thread is idle
+    const deferIdle = (typeof window.requestIdleCallback === 'function')
+        ? window.requestIdleCallback
+        : (cb) => setTimeout(cb, 120);
+
+    deferIdle(() => {
+        try {
+            if (currentPage !== 'dashboard' && typeof renderDashboard === 'function') renderDashboard();
+            if (currentPage !== 'vehicles' && typeof renderVehicles === 'function') renderVehicles();
+            if (currentPage !== 'billing' && typeof renderBills === 'function') renderBills();
+            if (currentPage !== 'fuel' && typeof renderFuelLogs === 'function') renderFuelLogs();
+        } catch (_) {}
+    });
+}
+
 async function initSupabase() {
     const savedUrl = getStore(STORAGE_KEYS.supabaseUrl) || DEFAULT_SUPABASE_URL;
     const savedKey = getStore(STORAGE_KEYS.supabaseKey) || DEFAULT_SUPABASE_KEY;
@@ -6013,13 +6056,8 @@ async function connectToSupabase(url, key, verbose = true) {
             setupSupabaseRealtime();
         }
 
-        // Refresh UI & dropdowns
-        populateVehicleDropdowns();
-        renderDashboard();
-        renderVehicles();
-        renderBills();
-        renderFuelLogs();
-        renderReports();
+        // Refresh UI smoothly without freezing desktop thread
+        refreshActiveViews();
 
         if (verbose) {
             if (tablesFound) {
@@ -6191,13 +6229,8 @@ async function pullFromSupabase(showToastMsg = true) {
         // Recalibrate bill sequence after sync
         recalibrateBillCounter();
 
-        // Refresh UI
-        populateVehicleDropdowns();
-        renderDashboard();
-        renderVehicles();
-        renderBills();
-        renderFuelLogs();
-        renderReports();
+        // Refresh UI smoothly without freezing desktop thread
+        refreshActiveViews();
 
         if (showToastMsg) {
             showToast(pulledData ? 'Pulled latest cloud data successfully! ☁️' : 'Supabase storage is up to date ☁️', 'success');

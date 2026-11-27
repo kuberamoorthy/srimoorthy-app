@@ -1,15 +1,13 @@
-const CACHE_NAME = 'sm-fleet-v40';
+const CACHE_NAME = 'sm-fleet-v41';
 const urlsToCache = [
     '/',
     '/index.html',
-    '/style.css',
-    '/app.js',
+    '/style.css?v=61',
+    '/app.js?v=61',
     '/manifest.json',
-    '/login_bg.jpg',
     '/login_logo_circle.png',
     '/logo.png',
-    'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap',
-    'https://mr-vishal-dev.github.io/kuberatravels/logo.png'
+    'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap'
 ];
 
 // Install

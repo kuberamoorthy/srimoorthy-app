@@ -734,6 +734,12 @@ body.light-mode {
 .page {
     display: none;
     padding-bottom: 120px;
+    contain: layout style;
+}
+
+.page:not(.active) {
+    display: none !important;
+    content-visibility: hidden;
 }
 
 .page.active {
@@ -3397,9 +3403,11 @@ body.light-mode {
         border-right: 1px solid var(--border) !important;
         border-left: none !important;
         box-shadow: none !important;
-        transform: none !important;
+        transform: translateZ(0) !important;
         transition: none !important;
         z-index: 1000 !important;
+        contain: layout style;
+        will-change: transform;
     }
 
     .sidebar-close {
@@ -3417,11 +3425,14 @@ body.light-mode {
         right: 0 !important;
         width: calc(100% - var(--sidebar-width)) !important;
         background: var(--bg-header) !important;
-        backdrop-filter: blur(20px) !important;
-        -webkit-backdrop-filter: blur(20px) !important;
+        backdrop-filter: blur(10px) !important;
+        -webkit-backdrop-filter: blur(10px) !important;
         border-bottom: 1px solid var(--border) !important;
         padding: 0 32px !important;
         z-index: 999 !important;
+        transform: translateZ(0) !important;
+        will-change: transform;
+        contain: layout style;
     }
 
     .main-content {
