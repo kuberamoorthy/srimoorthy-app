@@ -1,12 +1,13 @@
-const CACHE_NAME = 'sm-fleet-v41';
+const CACHE_NAME = 'sm-fleet-v42';
 const urlsToCache = [
     '/',
     '/index.html',
     '/style.css?v=61',
-    '/app.js?v=61',
+    '/app.js?v=62',
     '/manifest.json',
     '/login_logo_circle.png',
     '/logo.png',
+    '/logo.png?v=62',
     'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap'
 ];
 

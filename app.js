@@ -3093,7 +3093,7 @@ function viewBill(billId) {
     content.innerHTML = `
     <div class="bill-view" id="billPrintArea-${billId}">
         <div class="bill-view-header">
-            <img src="https://mr-vishal-dev.github.io/kuberatravels/logo.png" alt="Logo">
+            <img src="logo.png?v=62" alt="Logo">
             <h2>Sri <span>Moorthy</span> Transport</h2>
             <p>PACKERS & MOVERS | 85/A Seenivasa Nagar, Sakkotai, Kumbakonam - 612401</p>
             <p>Phone: 8940481999, 9789401999 | Email: srimoorthypackersandmovers@gmail.com</p>
@@ -3180,6 +3180,9 @@ function printBill(billId) {
     const bill = getBills().find(b => b.id === billId);
     if (!bill) return;
     const v = getVehicleById(bill.vehicleId);
+    const printLogoUrl = (() => {
+        try { return new URL('logo.png?v=62', window.location.href).href; } catch (_) { return 'logo.png?v=62'; }
+    })();
 
     const printWindow = window.open('', '_blank');
     printWindow.document.write(`
@@ -3212,7 +3215,7 @@ function printBill(billId) {
     </head>
     <body>
         <div class="header">
-            <img src="https://mr-vishal-dev.github.io/kuberatravels/logo.png" alt="Logo">
+            <img src="${printLogoUrl}" alt="Logo">
             <h1>Sri <span>Moorthy</span> Transport</h1>
             <p>PACKERS & MOVERS</p>
             <p>85/A Seenivasa Nagar, Sakkotai(PO), Kumbakonam - 612401</p>
@@ -7056,7 +7059,7 @@ async function loadWebsiteBookings(manual = false) {
                     try {
                         new Notification(`🚨 New Booking: ${custName}`, {
                             body: `Phone: ${custPhone}\nRoute: ${pickup} ➔ ${drop}\nAmount: ₹${latest.estimated_amount || 0}`,
-                            icon: 'logo.png'
+                            icon: 'logo.png?v=62'
                         });
                     } catch (_) {}
                 }
