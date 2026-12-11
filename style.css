@@ -739,7 +739,6 @@ body.light-mode {
 
 .page:not(.active) {
     display: none !important;
-    content-visibility: hidden;
 }
 
 .page.active {

@@ -1,9 +1,9 @@
-const CACHE_NAME = 'sm-fleet-v42';
+const CACHE_NAME = 'sm-fleet-v44';
 const urlsToCache = [
     '/',
     '/index.html',
-    '/style.css?v=61',
-    '/app.js?v=62',
+    '/style.css?v=64',
+    '/app.js?v=64',
     '/manifest.json',
     '/login_logo_circle.png',
     '/logo.png',

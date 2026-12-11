@@ -22,12 +22,22 @@ const DEFAULT_SUPABASE_URL = 'https://gusrwwwoammurxzwywmy.supabase.co';
 const DEFAULT_SUPABASE_KEY = 'sb_publishable_hXTr_LSTHmmUcgVk3Y42tA_2VDN6WBU';
 const SUPABASE_STORAGE_BUCKET = 'fleet_storage';
 
-// Sanitize legacy stored keys if present in localStorage
+// Sanitize legacy stored keys/URLs and stuck local-mode flags if present in localStorage
 (function sanitizeStoredKeys() {
     try {
-        const stored = localStorage.getItem('sm_supabase_key');
-        if (stored && !stored.includes('sb_publishable_')) {
+        const storedKey = localStorage.getItem('sm_supabase_key');
+        if (storedKey && (!storedKey.includes('sb_publishable_') || storedKey === '""')) {
             localStorage.setItem('sm_supabase_key', JSON.stringify(DEFAULT_SUPABASE_KEY));
+        }
+        const storedUrl = localStorage.getItem('sm_supabase_url');
+        if (storedUrl && !storedUrl.includes('.supabase.co')) {
+            localStorage.setItem('sm_supabase_url', JSON.stringify(DEFAULT_SUPABASE_URL));
+        }
+        // Reset any stuck legacy 'local' flag once so Supabase connects automatically on startup
+        if (!localStorage.getItem('sm_supabase_autoconnect_v1')) {
+            localStorage.setItem('sm_storage_method', JSON.stringify('supabase'));
+            localStorage.removeItem('sm_manual_local_mode');
+            localStorage.setItem('sm_supabase_autoconnect_v1', '1');
         }
     } catch (_) {}
 })();
@@ -1410,6 +1420,33 @@ let dashboardMonthState = {
     year: new Date().getFullYear(),
     month: new Date().getMonth() // 0-indexed (0=Jan, 9=Oct, etc.)
 };
+let dashboardMonthUserChanged = false;
+
+function filterRecordsByIsoRange(items, startISO, endISO) {
+    return (items || []).filter(item => {
+        const d = (item && item.date ? String(item.date) : '').split('T')[0];
+        return d >= startISO && d <= endISO;
+    });
+}
+
+function findLatestMonthWithData(datasets) {
+    let latestYM = '';
+    (datasets || []).forEach(list => {
+        (list || []).forEach(item => {
+            const d = (item && item.date ? String(item.date) : '').split('T')[0];
+            if (/^\d{4}-\d{2}/.test(d)) {
+                const ym = d.slice(0, 7);
+                if (ym > latestYM) latestYM = ym;
+            }
+        });
+    });
+    if (!latestYM) return null;
+    const parts = latestYM.split('-');
+    return {
+        year: parseInt(parts[0], 10),
+        month: parseInt(parts[1], 10) - 1
+    };
+}
 
 function getDashboardMonthRange() {
     const start = new Date(dashboardMonthState.year, dashboardMonthState.month, 1, 0, 0, 0, 0);
@@ -1429,6 +1466,7 @@ function getDashboardMonthRange() {
 }
 
 function changeDashboardMonth(delta) {
+    dashboardMonthUserChanged = true;
     let newMonth = dashboardMonthState.month + delta;
     let newYear = dashboardMonthState.year;
     if (newMonth < 0) {
@@ -1445,6 +1483,7 @@ function changeDashboardMonth(delta) {
 window.changeDashboardMonth = changeDashboardMonth;
 
 function resetDashboardToCurrentMonth() {
+    dashboardMonthUserChanged = true;
     const now = new Date();
     dashboardMonthState.year = now.getFullYear();
     dashboardMonthState.month = now.getMonth();
@@ -1457,6 +1496,7 @@ function onDashboardMonthSelectChange() {
     if (!sel || !sel.value) return;
     const parts = sel.value.split('-');
     if (parts.length === 2) {
+        dashboardMonthUserChanged = true;
         dashboardMonthState.year = parseInt(parts[0], 10);
         dashboardMonthState.month = parseInt(parts[1], 10);
         renderDashboard();
@@ -1469,24 +1509,63 @@ function populateDashboardMonthSelect() {
     if (!sel) return;
 
     const now = new Date();
-    let optionsHtml = '';
+    const monthOptions = [];
+    let hasSelected = false;
     // Generate 12 months: 8 past, current, 3 future
     for (let i = -8; i <= 3; i++) {
         const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
         const y = d.getFullYear();
         const m = d.getMonth();
+        if (y === dashboardMonthState.year && m === dashboardMonthState.month) hasSelected = true;
+        monthOptions.push({ y, m, d });
+    }
+    if (!hasSelected) {
+        monthOptions.unshift({
+            y: dashboardMonthState.year,
+            m: dashboardMonthState.month,
+            d: new Date(dashboardMonthState.year, dashboardMonthState.month, 1)
+        });
+    }
+
+    sel.innerHTML = monthOptions.map(({ y, m, d }) => {
         const val = `${y}-${m}`;
         const label = d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
         const isSelected = (y === dashboardMonthState.year && m === dashboardMonthState.month);
         const isCurrent = (y === now.getFullYear() && m === now.getMonth());
-        optionsHtml += `<option value="${val}" ${isSelected ? 'selected' : ''}>${label}${isCurrent ? ' (Current)' : ''}</option>`;
-    }
-    sel.innerHTML = optionsHtml;
+        return `<option value="${val}" ${isSelected ? 'selected' : ''}>${label}${isCurrent ? ' (Current)' : ''}</option>`;
+    }).join('');
 }
 
 function renderDashboard() {
+    const allBills = getBills();
+    const allFuel = getFuelLogs();
+    const vehicles = getVehicles();
+    const allSalaries = typeof getDriverSalaries === 'function' ? getDriverSalaries() : [];
+    const allServices = typeof getVehicleServices === 'function' ? getVehicleServices() : [];
+
+    let dateRange = getDashboardMonthRange();
+    let monthlyBills = filterRecordsByIsoRange(allBills, dateRange.startISO, dateRange.endISO);
+    let monthlyFuel = filterRecordsByIsoRange(allFuel, dateRange.startISO, dateRange.endISO);
+    let monthlySalaries = filterRecordsByIsoRange(allSalaries, dateRange.startISO, dateRange.endISO);
+    let monthlyServices = filterRecordsByIsoRange(allServices, dateRange.startISO, dateRange.endISO);
+
+    // On a new month with zero entries yet, auto-focus the latest active month containing records
+    if (!dashboardMonthUserChanged &&
+        monthlyBills.length === 0 && monthlyFuel.length === 0 &&
+        monthlySalaries.length === 0 && monthlyServices.length === 0) {
+        const latest = findLatestMonthWithData([allBills, allFuel, allSalaries, allServices]);
+        if (latest && (latest.year !== dashboardMonthState.year || latest.month !== dashboardMonthState.month)) {
+            dashboardMonthState.year = latest.year;
+            dashboardMonthState.month = latest.month;
+            dateRange = getDashboardMonthRange();
+            monthlyBills = filterRecordsByIsoRange(allBills, dateRange.startISO, dateRange.endISO);
+            monthlyFuel = filterRecordsByIsoRange(allFuel, dateRange.startISO, dateRange.endISO);
+            monthlySalaries = filterRecordsByIsoRange(allSalaries, dateRange.startISO, dateRange.endISO);
+            monthlyServices = filterRecordsByIsoRange(allServices, dateRange.startISO, dateRange.endISO);
+        }
+    }
+
     populateDashboardMonthSelect();
-    const dateRange = getDashboardMonthRange();
 
     // Update Header Pill and Subtitle
     const headingPill = document.getElementById('dashboardMonthPill');
@@ -1494,33 +1573,6 @@ function renderDashboard() {
 
     const rangeSubtitle = document.getElementById('dashboardMonthRange');
     if (rangeSubtitle) rangeSubtitle.textContent = `Calculations for ${dateRange.label} (Trip Income, Fuel & Net Margin)`;
-
-    const allBills = getBills();
-    const allFuel = getFuelLogs();
-    const vehicles = getVehicles();
-    const allSalaries = typeof getDriverSalaries === 'function' ? getDriverSalaries() : [];
-    const allServices = typeof getVehicleServices === 'function' ? getVehicleServices() : [];
-
-    // Filter by the selected month
-    const monthlyBills = allBills.filter(b => {
-        const d = (b.date || '').split('T')[0];
-        return d >= dateRange.startISO && d <= dateRange.endISO;
-    });
-
-    const monthlyFuel = allFuel.filter(f => {
-        const d = (f.date || '').split('T')[0];
-        return d >= dateRange.startISO && d <= dateRange.endISO;
-    });
-
-    const monthlySalaries = allSalaries.filter(s => {
-        const d = (s.date || '').split('T')[0];
-        return d >= dateRange.startISO && d <= dateRange.endISO;
-    });
-
-    const monthlyServices = allServices.filter(s => {
-        const d = (s.date || '').split('T')[0];
-        return d >= dateRange.startISO && d <= dateRange.endISO;
-    });
 
     // Counts
     const localTripsCount = monthlyBills.filter(b => b.isLocalIncome).length;
@@ -1688,8 +1740,8 @@ function renderFleetCards(vehicles, bills, fuel) {
     const container = document.getElementById('fleetCards');
     if (!container) return;
     container.innerHTML = vehicles.map(v => {
-        const vBills = bills.filter(b => b.vehicleId === v.id);
-        const vFuel = fuel.filter(f => f.vehicleId === v.id);
+        const vBills = bills.filter(b => isItemForVehicle(b.vehicleId, v));
+        const vFuel = fuel.filter(f => isItemForVehicle(f.vehicleId, v));
         const earnings = vBills.reduce((s, b) => s + (parseFloat(b.grandTotal) || 0), 0);
         const fuelCost = vFuel.reduce((s, f) => s + (parseFloat(f.totalAmount) || 0), 0);
         const totalLitres = vFuel.reduce((s, f) => s + (parseFloat(f.litres) || 0), 0);
@@ -1736,12 +1788,13 @@ function renderVehicles() {
     const services = typeof getVehicleServices === 'function' ? getVehicleServices() : [];
     const salaries = typeof getDriverSalaries === 'function' ? getDriverSalaries() : [];
     const container = document.getElementById('vehicleGrid');
+    if (!container) return;
 
     container.innerHTML = vehicles.map(v => {
-        const vBills = bills.filter(b => b.vehicleId === v.id);
-        const vFuel = fuel.filter(f => f.vehicleId === v.id);
-        const vServices = services.filter(s => s.vehicleId === v.id);
-        const vSalaries = salaries.filter(s => s.vehicleId === v.id);
+        const vBills = bills.filter(b => isItemForVehicle(b.vehicleId, v));
+        const vFuel = fuel.filter(f => isItemForVehicle(f.vehicleId, v));
+        const vServices = services.filter(s => isItemForVehicle(s.vehicleId, v));
+        const vSalaries = salaries.filter(s => isItemForVehicle(s.vehicleId, v));
 
         const earnings = vBills.reduce((s, b) => s + (parseFloat(b.grandTotal) || 0), 0);
         const fuelCost = vFuel.reduce((s, f) => s + (parseFloat(f.totalAmount) || 0), 0);
@@ -2048,7 +2101,7 @@ function saveDriverSalary(event) {
         }
     } else {
         record = {
-            id: 'ds_' + Date.now(),
+            id: generateUUID(),
             driverName,
             amount,
             date,
@@ -2064,7 +2117,7 @@ function saveDriverSalary(event) {
     saveDriverSalaries(salaries);
 
     // Sync to Supabase
-    if (typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected && supabaseClient) {
+    if (typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected) {
         uploadDriverSalaryToSupabase(record);
     }
 
@@ -2089,7 +2142,7 @@ function deleteCurrentDriverSalary() {
         salaries = salaries.filter(s => s.id !== id);
         saveDriverSalaries(salaries);
 
-        if (typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected && supabaseClient) {
+        if (typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected) {
             deleteDriverSalaryFromSupabase(id);
         }
 
@@ -2109,7 +2162,7 @@ function deleteDriverSalaryById(salaryId) {
         salaries = salaries.filter(s => s.id !== salaryId);
         saveDriverSalaries(salaries);
 
-        if (typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected && supabaseClient) {
+        if (typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected) {
             deleteDriverSalaryFromSupabase(salaryId);
         }
 
@@ -2131,7 +2184,7 @@ function toggleStandaloneSalaryPaidStatus(salaryId, newStatus, event) {
     record.updatedAt = new Date().toISOString();
     saveDriverSalaries(salaries);
 
-    if (typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected && supabaseClient) {
+    if (typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected) {
         uploadDriverSalaryToSupabase(record);
     }
 
@@ -2265,7 +2318,7 @@ function saveVehicleService(event) {
 
     saveVehicleServices(services);
 
-    if (isSupabaseConnected && supabaseClient) {
+    if (isSupabaseConnected) {
         uploadVehicleServiceToSupabase(serviceData);
         persistFleetToSupabase();
     }
@@ -2289,7 +2342,7 @@ function deleteCurrentVehicleService() {
     services = services.filter(s => s.id !== id);
     saveVehicleServices(services);
 
-    if (isSupabaseConnected && supabaseClient) {
+    if (isSupabaseConnected) {
         deleteVehicleServiceFromSupabase(id);
         persistFleetToSupabase();
     }
@@ -2880,7 +2933,7 @@ function saveBill(event) {
 
     saveBills(bills);
 
-    if (isSupabaseConnected && supabaseClient) {
+    if (isSupabaseConnected) {
         uploadBillToSupabase(billData);
         persistFleetToSupabase();
     }
@@ -2946,6 +2999,7 @@ function renderBillCardHtml(bill) {
 function renderBills() {
     const bills = getBills();
     const container = document.getElementById('billsList');
+    if (!container) return;
 
     if (bills.length === 0) {
         container.innerHTML = `
@@ -3320,9 +3374,9 @@ function deleteBill(billId, skipConfirm = false) {
         setStore('sm_deleted_bills', deletedBills);
     }
 
-    if (isSupabaseConnected && supabaseClient) {
-        if (hasRelationalTables) {
-            supabaseClient.from('bills').delete().eq('id', cleanId).then(({ error }) => {
+    if (isSupabaseConnected) {
+        if (hasRelationalTables && isValidUUID(cleanId)) {
+            supabaseDeleteById('bills', cleanId).then(({ error }) => {
                 if (error) console.error('Failed to delete bill from Supabase:', error);
             });
         }
@@ -3751,7 +3805,7 @@ function saveFuel(event) {
 
     saveFuelLogs(logs);
 
-    if (isSupabaseConnected && supabaseClient) {
+    if (isSupabaseConnected) {
         uploadFuelToSupabase(fuelData);
         persistFleetToSupabase();
     }
@@ -3771,6 +3825,7 @@ function renderFuelLogs() {
 
     // Fuel summary
     renderFuelSummary(logs);
+    if (!container) return;
 
     if (logs.length === 0) {
         container.innerHTML = `
@@ -3785,7 +3840,7 @@ function renderFuelLogs() {
     const sortedLogs = [...logs].sort((a, b) => new Date(b.date) - new Date(a.date));
     container.innerHTML = sortedLogs.map(f => {
         const v = getVehicleById(f.vehicleId);
-        const prevLog = sortedLogs.find(other => other.vehicleId === f.vehicleId && new Date(other.date) < new Date(f.date) && other.odometer);
+        const prevLog = sortedLogs.find(other => isVehicleMatch(other.vehicleId, f.vehicleId) && new Date(other.date) < new Date(f.date) && other.odometer);
         let mileageSnippet = '';
         if (prevLog && f.odometer && f.odometer > prevLog.odometer && f.litres > 0) {
             const dist = f.odometer - prevLog.odometer;
@@ -3826,11 +3881,13 @@ function renderFuelLogs() {
 }
 
 function renderFuelSummary(logs) {
+    const summaryRow = document.getElementById('fuelSummaryRow');
+    if (!summaryRow) return;
     const totalCost = logs.reduce((s, f) => s + (parseFloat(f.totalAmount) || 0), 0);
     const totalLitres = logs.reduce((s, f) => s + (parseFloat(f.litres) || 0), 0);
     const avgRate = logs.length > 0 && totalLitres > 0 ? totalCost / totalLitres : 0;
 
-    document.getElementById('fuelSummaryRow').innerHTML = `
+    summaryRow.innerHTML = `
         <div class="fuel-summary-card">
             <div class="fuel-summary-icon" style="background:var(--red-light);color:var(--red);">💰</div>
             <div>
@@ -3920,9 +3977,9 @@ function deleteFuel(fuelId, skipConfirm = false) {
         setStore('sm_deleted_fuel', deletedFuel);
     }
 
-    if (isSupabaseConnected && supabaseClient) {
-        if (hasRelationalTables) {
-            supabaseClient.from('fuel_logs').delete().eq('id', cleanId).then(({ error }) => {
+    if (isSupabaseConnected) {
+        if (hasRelationalTables && isValidUUID(cleanId)) {
+            supabaseDeleteById('fuel_logs', cleanId).then(({ error }) => {
                 if (error) console.error('Failed to delete fuel from Supabase:', error);
             });
         }
@@ -4021,9 +4078,9 @@ function getReportDateRange(period) {
     };
 }
 
-function setReportPeriod(period) {
-    reportState.period = period;
-    
+let reportPeriodUserChanged = false;
+
+function syncReportPeriodControls(period) {
     // Update active tab buttons
     document.querySelectorAll('.report-period-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.period === period);
@@ -4052,11 +4109,17 @@ function setReportPeriod(period) {
     if (granToggle) {
         granToggle.style.display = (period === 'this_month' || period === 'last_month') ? 'flex' : 'none';
     }
+}
 
+function setReportPeriod(period) {
+    reportPeriodUserChanged = true;
+    reportState.period = period;
+    syncReportPeriodControls(period);
     renderReports();
 }
 
 function setMonthGranularity(gran) {
+    reportPeriodUserChanged = true;
     reportState.monthGranularity = gran;
     const weeklyBtn = document.getElementById('granWeeklyBtn');
     const dailyBtn = document.getElementById('granDailyBtn');
@@ -4081,6 +4144,7 @@ function applyCustomReportDates() {
             showToast('Start date cannot be after end date', 'error');
             return;
         }
+        reportPeriodUserChanged = true;
         reportState.customStart = start;
         reportState.customEnd = end;
         renderReports();
@@ -4119,58 +4183,74 @@ function populateReportVehicleFilter() {
     select.value = currentVal;
 }
 
+function getFilteredReportData(period, vehicleId, allBills, allFuel, allSalaries, allServices) {
+    const dateRange = getReportDateRange(period);
+    let periodBills = allBills;
+    let periodFuel = allFuel;
+    let periodSalaries = allSalaries;
+    let periodServices = allServices;
+
+    if (period !== 'all_time') {
+        periodBills = filterRecordsByIsoRange(allBills, dateRange.startISO, dateRange.endISO);
+        periodFuel = filterRecordsByIsoRange(allFuel, dateRange.startISO, dateRange.endISO);
+        periodSalaries = filterRecordsByIsoRange(allSalaries, dateRange.startISO, dateRange.endISO);
+        periodServices = filterRecordsByIsoRange(allServices, dateRange.startISO, dateRange.endISO);
+    }
+
+    if (vehicleId !== 'all') {
+        periodBills = periodBills.filter(b => isVehicleMatch(b.vehicleId, vehicleId));
+        periodFuel = periodFuel.filter(f => isVehicleMatch(f.vehicleId, vehicleId));
+        periodSalaries = periodSalaries.filter(s => !s.vehicleId || isVehicleMatch(s.vehicleId, vehicleId));
+        periodServices = periodServices.filter(s => !s.vehicleId || isVehicleMatch(s.vehicleId, vehicleId));
+    }
+
+    return { dateRange, periodBills, periodFuel, periodSalaries, periodServices };
+}
+
 // ===== MAIN RENDER REPORTS =====
 function renderReports() {
     populateReportVehicleFilter();
 
-    const dateRange = getReportDateRange(reportState.period);
-    const rangeText = document.getElementById('reportRangeText');
-    if (rangeText) {
-        rangeText.textContent = `${dateRange.label} • ${dateRange.subLabel}`;
-    }
-
     const allBills = getBills();
     const allFuel = getFuelLogs();
     const vehicles = getVehicles();
+    const allSalaries = getDriverSalaries();
+    const allServices = typeof getVehicleServices === 'function' ? getVehicleServices() : [];
 
-    // Filter by period
-    let periodBills = allBills;
-    let periodFuel = allFuel;
-    if (reportState.period !== 'all_time') {
-        periodBills = allBills.filter(b => {
-            const d = (b.date || '').split('T')[0];
-            return d >= dateRange.startISO && d <= dateRange.endISO;
-        });
-        periodFuel = allFuel.filter(f => {
-            const d = (f.date || '').split('T')[0];
-            return d >= dateRange.startISO && d <= dateRange.endISO;
-        });
+    let filtered = getFilteredReportData(
+        reportState.period,
+        reportState.vehicleId,
+        allBills,
+        allFuel,
+        allSalaries,
+        allServices
+    );
+
+    // Auto-select latest populated period on new month if current month has no records yet
+    const hasAnyDbRecords = allBills.length > 0 || allFuel.length > 0 || allSalaries.length > 0 || allServices.length > 0;
+    const currentSliceEmpty = filtered.periodBills.length === 0 &&
+        filtered.periodFuel.length === 0 &&
+        filtered.periodSalaries.length === 0 &&
+        filtered.periodServices.length === 0;
+
+    if (!reportPeriodUserChanged && reportState.period === 'this_month' && currentSliceEmpty && hasAnyDbRecords) {
+        const lastMonthSlice = getFilteredReportData('last_month', reportState.vehicleId, allBills, allFuel, allSalaries, allServices);
+        const lastMonthHasData = lastMonthSlice.periodBills.length > 0 ||
+            lastMonthSlice.periodFuel.length > 0 ||
+            lastMonthSlice.periodSalaries.length > 0 ||
+            lastMonthSlice.periodServices.length > 0;
+
+        reportState.period = lastMonthHasData ? 'last_month' : 'all_time';
+        syncReportPeriodControls(reportState.period);
+        filtered = lastMonthHasData
+            ? lastMonthSlice
+            : getFilteredReportData('all_time', reportState.vehicleId, allBills, allFuel, allSalaries, allServices);
     }
 
-    // Filter salaries by period
-    let periodSalaries = getDriverSalaries();
-    if (reportState.period !== 'all_time') {
-        periodSalaries = periodSalaries.filter(s => {
-            const d = (s.date || '').split('T')[0];
-            return d >= dateRange.startISO && d <= dateRange.endISO;
-        });
-    }
-
-    // Filter services by period
-    let periodServices = typeof getVehicleServices === 'function' ? getVehicleServices() : [];
-    if (reportState.period !== 'all_time') {
-        periodServices = periodServices.filter(s => {
-            const d = (s.date || '').split('T')[0];
-            return d >= dateRange.startISO && d <= dateRange.endISO;
-        });
-    }
-
-    // Filter by vehicle
-    if (reportState.vehicleId !== 'all') {
-        periodBills = periodBills.filter(b => isVehicleMatch(b.vehicleId, reportState.vehicleId));
-        periodFuel = periodFuel.filter(f => isVehicleMatch(f.vehicleId, reportState.vehicleId));
-        periodSalaries = periodSalaries.filter(s => !s.vehicleId || isVehicleMatch(s.vehicleId, reportState.vehicleId));
-        periodServices = periodServices.filter(s => !s.vehicleId || isVehicleMatch(s.vehicleId, reportState.vehicleId));
+    const { dateRange, periodBills, periodFuel, periodSalaries, periodServices } = filtered;
+    const rangeText = document.getElementById('reportRangeText');
+    if (rangeText) {
+        rangeText.textContent = `${dateRange.label} • ${dateRange.subLabel}`;
     }
 
     // Update Counts & Tags
@@ -5634,9 +5714,12 @@ function showToast(message, type = 'info') {
 // ===== SERVICE WORKER REGISTRATION =====
 if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-        navigator.serviceWorker.register('sw.js')
-            .then(reg => console.log('SW registered'))
-            .catch(err => console.log('SW registration failed'));
+        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+            .then(reg => {
+                console.log('SW registered');
+                if (typeof reg.update === 'function') reg.update().catch(() => {});
+            })
+            .catch(() => console.log('SW registration failed'));
     });
 }
 
@@ -5777,8 +5860,140 @@ function mapFuelFromSupabase(row) {
     };
 }
 
+function getSupabaseActiveCredentials() {
+    const url = (getStore(STORAGE_KEYS.supabaseUrl) || DEFAULT_SUPABASE_URL).trim().replace(/\/+$/, '');
+    const key = (getStore(STORAGE_KEYS.supabaseKey) || DEFAULT_SUPABASE_KEY).trim();
+    return { url, key };
+}
+
+async function waitForSupabaseSDK(timeoutMs = 2500) {
+    if (window.supabase && typeof window.supabase.createClient === 'function') return true;
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 100));
+        if (window.supabase && typeof window.supabase.createClient === 'function') return true;
+    }
+    return false;
+}
+
+async function supabaseRestSelect(url, key, table, query = 'select=*') {
+    try {
+        const res = await fetch(`${url}/rest/v1/${table}?${query}`, {
+            headers: {
+                'apikey': key,
+                'Authorization': `Bearer ${key}`,
+                'Accept': 'application/json'
+            }
+        });
+        if (!res.ok) {
+            const msg = await res.text().catch(() => res.statusText);
+            return { data: null, error: { message: msg || `HTTP ${res.status}`, status: res.status } };
+        }
+        const data = await res.json();
+        return { data: Array.isArray(data) ? data : [], error: null };
+    } catch (netErr) {
+        return { data: null, error: { message: netErr?.message || 'Network request failed', isNetworkError: true } };
+    }
+}
+
+async function supabaseRestUpsert(url, key, table, rows, onConflict = '') {
+    const conflictQs = onConflict ? `?on_conflict=${encodeURIComponent(onConflict)}` : '';
+    const res = await fetch(`${url}/rest/v1/${table}${conflictQs}`, {
+        method: 'POST',
+        headers: {
+            'apikey': key,
+            'Authorization': `Bearer ${key}`,
+            'Content-Type': 'application/json',
+            'Prefer': 'resolution=merge-duplicates,return=minimal'
+        },
+        body: JSON.stringify(rows)
+    });
+    if (!res.ok) {
+        const msg = await res.text().catch(() => res.statusText);
+        return { error: { message: msg || `HTTP ${res.status}`, status: res.status } };
+    }
+    return { error: null };
+}
+
+async function supabaseRestDelete(url, key, table, id) {
+    const res = await fetch(`${url}/rest/v1/${table}?id=eq.${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: {
+            'apikey': key,
+            'Authorization': `Bearer ${key}`
+        }
+    });
+    if (!res.ok) {
+        const msg = await res.text().catch(() => res.statusText);
+        return { error: { message: msg || `HTTP ${res.status}`, status: res.status } };
+    }
+    return { error: null };
+}
+
+async function supabaseSelectTable(table, limit = 0) {
+    const { url, key } = getSupabaseActiveCredentials();
+    if (supabaseClient) {
+        try {
+            let req = supabaseClient.from(table).select('*');
+            if (limit > 0) req = req.limit(limit);
+            const { data, error } = await req;
+            if (!error) return { data: data || [], error: null };
+            console.warn(`Supabase SDK select notice (${table}), trying REST:`, error);
+        } catch (err) {
+            console.warn(`Supabase SDK select exception (${table}), trying REST:`, err);
+        }
+    }
+    const qs = limit > 0 ? `select=*&limit=${limit}` : 'select=*';
+    return supabaseRestSelect(url, key, table, qs);
+}
+
+async function supabaseUpsertTable(table, rows, onConflict = '') {
+    if (!rows || rows.length === 0) return { synced: 0, error: null };
+    const { url, key } = getSupabaseActiveCredentials();
+    const chunkSize = 100;
+    let synced = 0;
+
+    // Partition by exact key signature so PostgREST never throws PGRST102 ("All object keys must match")
+    const groups = new Map();
+    for (const row of rows) {
+        const sig = Object.keys(row).sort().join(',');
+        if (!groups.has(sig)) groups.set(sig, []);
+        groups.get(sig).push(row);
+    }
+
+    for (const groupRows of groups.values()) {
+        for (let i = 0; i < groupRows.length; i += chunkSize) {
+            const chunk = groupRows.slice(i, i + chunkSize);
+            let chunkError = null;
+
+            if (supabaseClient) {
+                try {
+                    const opts = onConflict ? { onConflict } : undefined;
+                    const { error } = await supabaseClient.from(table).upsert(chunk, opts);
+                    if (!error) {
+                        synced += chunk.length;
+                        continue;
+                    }
+                    chunkError = error;
+                } catch (e) {
+                    chunkError = e;
+                }
+            }
+
+            const restRes = await supabaseRestUpsert(url, key, table, chunk, onConflict);
+            if (!restRes.error) {
+                synced += chunk.length;
+            } else {
+                console.warn(`Supabase upsert warning (${table}):`, restRes.error || chunkError);
+                return { synced, error: restRes.error || chunkError };
+            }
+        }
+    }
+    return { synced, error: null };
+}
+
 async function uploadBillToSupabase(bill) {
-    if (!supabaseClient || !isSupabaseConnected) return;
+    if (!isSupabaseConnected) return;
     if (!hasRelationalTables) {
         console.warn('Supabase tables not configured yet. Bill saved locally.');
         showToast('Saved locally. (Run SQL schema in Supabase to sync to cloud)', 'info');
@@ -5786,7 +6001,7 @@ async function uploadBillToSupabase(bill) {
     }
     try {
         const row = mapBillToSupabase(bill);
-        const { error } = await supabaseClient.from('bills').upsert(row);
+        const { error } = await supabaseUpsertTable('bills', [row]);
         if (error) {
             console.error('Supabase bill upsert error:', error);
             showToast('Cloud sync notice: ' + (error.message || 'Could not save to Supabase'), 'error');
@@ -5799,7 +6014,7 @@ async function uploadBillToSupabase(bill) {
 }
 
 async function uploadFuelToSupabase(fuel) {
-    if (!supabaseClient || !isSupabaseConnected) return;
+    if (!isSupabaseConnected) return;
     if (!hasRelationalTables) {
         console.warn('Supabase tables not configured yet. Fuel entry saved locally.');
         showToast('Saved locally. (Run SQL schema in Supabase to sync to cloud)', 'info');
@@ -5807,7 +6022,7 @@ async function uploadFuelToSupabase(fuel) {
     }
     try {
         const row = mapFuelToSupabase(fuel);
-        const { error } = await supabaseClient.from('fuel_logs').upsert(row);
+        const { error } = await supabaseUpsertTable('fuel_logs', [row]);
         if (error) {
             console.error('Supabase fuel upsert error:', error);
             showToast('Cloud sync notice: ' + (error.message || 'Could not save to Supabase'), 'error');
@@ -5851,11 +6066,10 @@ function mapDriverSalaryFromSupabase(row) {
 }
 
 async function uploadDriverSalaryToSupabase(salary) {
-    if (!supabaseClient || !isSupabaseConnected) return;
-    if (!hasRelationalTables) return;
+    if (!isSupabaseConnected || !hasRelationalTables) return;
     try {
         const row = mapDriverSalaryToSupabase(salary);
-        const { error } = await supabaseClient.from('driver_salaries').upsert(row);
+        const { error } = await supabaseUpsertTable('driver_salaries', [row]);
         if (error) {
             console.error('Supabase driver salary upsert error:', error);
         } else {
@@ -5866,24 +6080,34 @@ async function uploadDriverSalaryToSupabase(salary) {
     }
 }
 
-async function deleteDriverSalaryFromSupabase(id) {
-    if (!supabaseClient || !isSupabaseConnected) return;
-    if (!hasRelationalTables) return;
-    try {
-        if (isValidUUID(id)) {
-            await supabaseClient.from('driver_salaries').delete().eq('id', id);
+async function supabaseDeleteById(table, id) {
+    if (!isSupabaseConnected || !hasRelationalTables || !isValidUUID(id)) return { error: null };
+    const { url, key } = getSupabaseActiveCredentials();
+    if (supabaseClient) {
+        try {
+            const { error } = await supabaseClient.from(table).delete().eq('id', id);
+            if (!error) return { error: null };
+            console.warn(`Supabase SDK delete notice (${table}), trying REST:`, error);
+        } catch (e) {
+            console.warn(`Supabase SDK delete exception (${table}), trying REST:`, e);
         }
+    }
+    return supabaseRestDelete(url, key, table, id);
+}
+
+async function deleteDriverSalaryFromSupabase(id) {
+    try {
+        await supabaseDeleteById('driver_salaries', id);
     } catch (err) {
         console.error('Supabase deleteDriverSalary error:', err);
     }
 }
 
 async function uploadVehicleServiceToSupabase(service) {
-    if (!supabaseClient || !isSupabaseConnected) return;
-    if (!hasRelationalTables) return;
+    if (!isSupabaseConnected || !hasRelationalTables) return;
     try {
         const row = mapVehicleServiceToSupabase(service);
-        const { error } = await supabaseClient.from('vehicle_services').upsert(row);
+        const { error } = await supabaseUpsertTable('vehicle_services', [row]);
         if (error) {
             console.error('Supabase vehicle service upsert error:', error);
         } else {
@@ -5895,19 +6119,15 @@ async function uploadVehicleServiceToSupabase(service) {
 }
 
 async function deleteVehicleServiceFromSupabase(id) {
-    if (!supabaseClient || !isSupabaseConnected) return;
-    if (!hasRelationalTables) return;
     try {
-        if (isValidUUID(id)) {
-            await supabaseClient.from('vehicle_services').delete().eq('id', id);
-        }
+        await supabaseDeleteById('vehicle_services', id);
     } catch (err) {
         console.error('Supabase deleteVehicleService error:', err);
     }
 }
 
 async function persistFleetToSupabase() {
-    if (!supabaseClient || !isSupabaseConnected) return;
+    if (!isSupabaseConnected) return;
     try {
         const payload = {
             vehicles: getVehicles(),
@@ -5919,14 +6139,14 @@ async function persistFleetToSupabase() {
             updatedAt: new Date().toISOString()
         };
 
-        const effectiveKey = getStore(STORAGE_KEYS.supabaseKey) || DEFAULT_SUPABASE_KEY;
-        const uploadUrl = `${DEFAULT_SUPABASE_URL}/storage/v1/object/${SUPABASE_STORAGE_BUCKET}/fleet_data.json`;
+        const { url, key } = getSupabaseActiveCredentials();
+        const uploadUrl = `${url}/storage/v1/object/${SUPABASE_STORAGE_BUCKET}/fleet_data.json`;
 
         await fetch(uploadUrl, {
             method: 'POST',
             headers: {
-                'apikey': effectiveKey,
-                'Authorization': `Bearer ${effectiveKey}`,
+                'apikey': key,
+                'Authorization': `Bearer ${key}`,
                 'Content-Type': 'application/json',
                 'x-upsert': 'true'
             },
@@ -5973,22 +6193,27 @@ async function initSupabase() {
     const savedUrl = getStore(STORAGE_KEYS.supabaseUrl) || DEFAULT_SUPABASE_URL;
     const savedKey = getStore(STORAGE_KEYS.supabaseKey) || DEFAULT_SUPABASE_KEY;
     const savedMethod = getStore(STORAGE_KEYS.storageMethod) || 'supabase';
+    const manualLocal = localStorage.getItem('sm_manual_local_mode') === '1';
 
-    if (savedMethod === 'local') {
+    if (savedMethod === 'local' && manualLocal) {
         currentStorageMethod = 'local';
         updateSupabaseUI(false, 'Local storage mode active on this device.');
         return;
     }
 
-    await connectToSupabase(savedUrl, savedKey, false);
+    const connected = await connectToSupabase(savedUrl, savedKey, false);
+    if ((!connected || !hasRelationalTables) && (savedUrl !== DEFAULT_SUPABASE_URL || savedKey !== DEFAULT_SUPABASE_KEY)) {
+        await connectToSupabase(DEFAULT_SUPABASE_URL, DEFAULT_SUPABASE_KEY, false);
+    }
 }
 
-async function connectToSupabase(url, key, verbose = true) {
-    if (!window.supabase) {
-        if (verbose) showToast('Supabase SDK loading... please wait 2s', 'error');
-        return false;
+window.addEventListener('online', () => {
+    if (!isSupabaseConnected && localStorage.getItem('sm_manual_local_mode') !== '1') {
+        initSupabase();
     }
+});
 
+async function connectToSupabase(url, key, verbose = true) {
     url = (url || DEFAULT_SUPABASE_URL).trim().replace(/\/+$/, '');
     let effectiveKey = (key || getStore(STORAGE_KEYS.supabaseKey) || DEFAULT_SUPABASE_KEY).trim();
 
@@ -6000,24 +6225,31 @@ async function connectToSupabase(url, key, verbose = true) {
     }
 
     try {
-        const client = window.supabase.createClient(url, effectiveKey, {
-            auth: { persistSession: false, autoRefreshToken: false }
-        });
+        const sdkReady = await waitForSupabaseSDK(2500);
+        supabaseClient = sdkReady
+            ? window.supabase.createClient(url, effectiveKey, {
+                auth: { persistSession: false, autoRefreshToken: false }
+            })
+            : null;
 
-        supabaseClient = client;
         isSupabaseConnected = true;
         currentStorageMethod = 'supabase';
         setStore(STORAGE_KEYS.supabaseUrl, url);
         setStore(STORAGE_KEYS.supabaseKey, key || effectiveKey);
         setStore(STORAGE_KEYS.storageMethod, 'supabase');
+        try { localStorage.removeItem('sm_manual_local_mode'); } catch (_) {}
 
-        // Test Postgres relational tables
+        // Snapshot local-only records created offline before cloud pull overwrites localStorage
+        const preLocalBills = getBills();
+        const preLocalFuel = getFuelLogs();
+        const preLocalServices = getVehicleServices();
+        const preLocalSalaries = typeof getDriverSalaries === 'function' ? getDriverSalaries() : [];
+
+        // Test Postgres relational tables (works via SDK or direct REST API)
         let tablesFound = false;
+        let queryError = null;
         try {
-            const { data: vData, error: vErr } = await client
-                .from('vehicles')
-                .select('*')
-                .limit(10);
+            const { data: vData, error: vErr } = await supabaseSelectTable('vehicles', 10);
             if (!vErr) {
                 tablesFound = true;
                 hasRelationalTables = true;
@@ -6026,41 +6258,69 @@ async function connectToSupabase(url, key, verbose = true) {
                 }
             } else {
                 hasRelationalTables = false;
+                queryError = vErr;
                 console.warn('Supabase relational tables check notice:', vErr);
             }
         } catch (e) {
             hasRelationalTables = false;
+            queryError = { message: e?.message || 'Connection failed', isNetworkError: true };
             console.warn('Supabase table query exception:', e);
         }
 
-        // Pull latest cloud data if tables exist
-        if (tablesFound) {
-            await pullFromSupabase(false);
-            // If local bills or fuel logs exist, automatically sync them to Supabase
-            const localBills = getBills();
-            const localFuel = getFuelLogs();
-            if (localBills.length > 0 || localFuel.length > 0) {
-                await syncLocalToSupabase(false);
+        // Reject network/DNS/auth errors instead of misreporting them as connected ("SQL Setup Needed")
+        if (queryError) {
+            const status = queryError.status;
+            const errMsg = String(queryError.message || '').toLowerCase();
+            const isMissingTableOnly = status === 404 || errMsg.includes('pgrst205') || errMsg.includes('does not exist');
+            if (queryError.isNetworkError || status === 401 || status === 403 || !isMissingTableOnly) {
+                throw new Error(queryError.message || 'Unable to reach Supabase project');
             }
         }
 
-        // Auto backup current data to Supabase Storage if fresh
-        await persistFleetToSupabase();
-
-        // Update UI state with table readiness flag
+        // Update UI status immediately so sidebar/modal reflect active Supabase connection without delay
         updateSupabaseUI(true, tablesFound
             ? 'Connected to live Supabase Postgres database. All records sync in real time.'
             : 'Connected to Supabase project, but database tables (bills, fuel_logs, vehicles) are not created yet. Run the SQL schema to enable saving.',
             tablesFound
         );
 
-        // Setup realtime if relational tables are available
-        if (hasRelationalTables) {
+        // Pull latest cloud data if tables exist
+        if (tablesFound) {
+            await pullFromSupabase(false);
+
+            // Sync only local-only items missing from Postgres (avoids 181 redundant startup upserts)
+            const cloudBillIds = new Set(getBills().map(b => String(b.id)));
+            const cloudBillNums = new Set(getBills().map(b => String(b.billNumber || '')));
+            const cloudFuelIds = new Set(getFuelLogs().map(f => String(f.id)));
+            const cloudServiceIds = new Set(getVehicleServices().map(s => String(s.id)));
+            const cloudSalaryIds = new Set((typeof getDriverSalaries === 'function' ? getDriverSalaries() : []).map(s => String(s.id)));
+
+            const unsyncedBills = preLocalBills.filter(b => b && b.id && !cloudBillIds.has(String(b.id)) && !cloudBillNums.has(String(b.billNumber || '')));
+            const unsyncedFuel = preLocalFuel.filter(f => f && f.id && !cloudFuelIds.has(String(f.id)));
+            const unsyncedServices = preLocalServices.filter(s => s && s.id && !cloudServiceIds.has(String(s.id)));
+            const unsyncedSalaries = preLocalSalaries.filter(s => s && s.id && !cloudSalaryIds.has(String(s.id)));
+
+            if (unsyncedBills.length || unsyncedFuel.length || unsyncedServices.length || unsyncedSalaries.length) {
+                await Promise.all([
+                    unsyncedBills.length ? supabaseUpsertTable('bills', unsyncedBills.map(mapBillToSupabase), 'bill_number') : Promise.resolve(),
+                    unsyncedFuel.length ? supabaseUpsertTable('fuel_logs', unsyncedFuel.map(mapFuelToSupabase)) : Promise.resolve(),
+                    unsyncedServices.length ? supabaseUpsertTable('vehicle_services', unsyncedServices.map(mapVehicleServiceToSupabase)) : Promise.resolve(),
+                    unsyncedSalaries.length ? supabaseUpsertTable('driver_salaries', unsyncedSalaries.map(mapDriverSalaryToSupabase)) : Promise.resolve()
+                ]);
+                await pullFromSupabase(false);
+            }
+        }
+
+        // Setup realtime if SDK & relational tables are available
+        if (hasRelationalTables && supabaseClient) {
             setupSupabaseRealtime();
         }
 
         // Refresh UI smoothly without freezing desktop thread
         refreshActiveViews();
+
+        // Keep storage bucket backup non-blocking
+        persistFleetToSupabase();
 
         if (verbose) {
             if (tablesFound) {
@@ -6141,7 +6401,7 @@ function setupSupabaseRealtime() {
 }
 
 async function pullFromSupabase(showToastMsg = true) {
-    if (!supabaseClient || !isSupabaseConnected) {
+    if (!isSupabaseConnected) {
         if (showToastMsg) showToast('Not connected to Supabase', 'error');
         return;
     }
@@ -6153,40 +6413,43 @@ async function pullFromSupabase(showToastMsg = true) {
         const deletedFuel = getStore('sm_deleted_fuel') || [];
         const deletedServices = getStore('sm_deleted_services') || [];
 
-        // 1. Pull from relational tables if available
+        // 1. Pull all relational tables in parallel (works via SDK or direct REST API)
         if (hasRelationalTables) {
             try {
-                const { data: vData } = await supabaseClient.from('vehicles').select('*');
-                if (vData && vData.length > 0) {
-                    setStore(STORAGE_KEYS.vehicles, vData.map(mapVehicleFromSupabase));
+                const [vRes, bRes, fRes, svRes, sRes] = await Promise.all([
+                    supabaseSelectTable('vehicles'),
+                    supabaseSelectTable('bills'),
+                    supabaseSelectTable('fuel_logs'),
+                    supabaseSelectTable('vehicle_services'),
+                    supabaseSelectTable('driver_salaries')
+                ]);
+
+                if (!vRes.error && vRes.data && vRes.data.length > 0) {
+                    setStore(STORAGE_KEYS.vehicles, vRes.data.map(mapVehicleFromSupabase));
                     pulledData = true;
                 }
 
-                const { data: bData, error: bErr } = await supabaseClient.from('bills').select('*');
-                if (!bErr && bData) {
-                    const validBills = bData.map(mapBillFromSupabase).filter(b => !deletedBills.includes(String(b.id)) && !deletedBills.includes(String(b.billNumber)));
+                if (!bRes.error && bRes.data) {
+                    const validBills = bRes.data.map(mapBillFromSupabase).filter(b => !deletedBills.includes(String(b.id)) && !deletedBills.includes(String(b.billNumber)));
                     setStore(STORAGE_KEYS.bills, validBills);
                     recalibrateBillCounter();
                     pulledData = true;
                 }
 
-                const { data: fData, error: fErr } = await supabaseClient.from('fuel_logs').select('*');
-                if (!fErr && fData) {
-                    const validFuel = fData.map(mapFuelFromSupabase).filter(f => !deletedFuel.includes(String(f.id)));
+                if (!fRes.error && fRes.data) {
+                    const validFuel = fRes.data.map(mapFuelFromSupabase).filter(f => !deletedFuel.includes(String(f.id)));
                     setStore(STORAGE_KEYS.fuel, validFuel);
                     pulledData = true;
                 }
 
-                const { data: svData, error: svErr } = await supabaseClient.from('vehicle_services').select('*');
-                if (!svErr && svData) {
-                    const validServices = svData.map(mapVehicleServiceFromSupabase).filter(s => !deletedServices.includes(String(s.id)));
+                if (!svRes.error && svRes.data) {
+                    const validServices = svRes.data.map(mapVehicleServiceFromSupabase).filter(s => !deletedServices.includes(String(s.id)));
                     saveVehicleServices(validServices);
                     pulledData = true;
                 }
 
-                const { data: sData, error: sErr } = await supabaseClient.from('driver_salaries').select('*');
-                if (!sErr && sData) {
-                    const validSalaries = sData.map(mapDriverSalaryFromSupabase);
+                if (!sRes.error && sRes.data) {
+                    const validSalaries = sRes.data.map(mapDriverSalaryFromSupabase);
                     saveDriverSalaries(validSalaries);
                     pulledData = true;
                 }
@@ -6195,38 +6458,40 @@ async function pullFromSupabase(showToastMsg = true) {
             }
         }
 
-        // 2. Pull from Cloud Storage Bucket (fleet_storage/fleet_data.json)
-        try {
-            const publicUrl = `${DEFAULT_SUPABASE_URL}/storage/v1/object/public/${SUPABASE_STORAGE_BUCKET}/fleet_data.json?t=${Date.now()}`;
-            const res = await fetch(publicUrl);
-            if (res.ok) {
-                const cloudJson = await res.json();
-                if (cloudJson) {
-                    if (cloudJson.vehicles && cloudJson.vehicles.length > 0 && !hasRelationalTables) {
-                        setStore(STORAGE_KEYS.vehicles, cloudJson.vehicles);
+        // 2. Fallback to Cloud Storage Bucket only if tables aren't ready or bills/fuel empty
+        if (!hasRelationalTables || getBills().length === 0 || getFuelLogs().length === 0) {
+            try {
+                const publicUrl = `${DEFAULT_SUPABASE_URL}/storage/v1/object/public/${SUPABASE_STORAGE_BUCKET}/fleet_data.json?t=${Date.now()}`;
+                const res = await fetch(publicUrl);
+                if (res.ok) {
+                    const cloudJson = await res.json();
+                    if (cloudJson) {
+                        if (cloudJson.vehicles && cloudJson.vehicles.length > 0 && !hasRelationalTables) {
+                            setStore(STORAGE_KEYS.vehicles, cloudJson.vehicles);
+                        }
+                        if (cloudJson.bills && cloudJson.bills.length > 0 && (!hasRelationalTables || getBills().length === 0)) {
+                            const validBills = cloudJson.bills.filter(b => !deletedBills.includes(String(b.id)) && !deletedBills.includes(String(b.billNumber)));
+                            setStore(STORAGE_KEYS.bills, validBills);
+                        }
+                        if (cloudJson.fuel && cloudJson.fuel.length > 0 && (!hasRelationalTables || getFuelLogs().length === 0)) {
+                            const validFuel = cloudJson.fuel.filter(f => !deletedFuel.includes(String(f.id)));
+                            setStore(STORAGE_KEYS.fuel, validFuel);
+                        }
+                        if (cloudJson.services && cloudJson.services.length > 0 && (!hasRelationalTables || getVehicleServices().length === 0)) {
+                            const validServices = cloudJson.services.filter(s => !deletedServices.includes(String(s.id)));
+                            saveVehicleServices(validServices);
+                        }
+                        if (cloudJson.billCounter) {
+                            const cur = recalibrateBillCounter();
+                            const safeVal = Math.max(cur, parseInt(cloudJson.billCounter, 10) || 0);
+                            setStore(STORAGE_KEYS.billCounter, safeVal);
+                        }
+                        pulledData = true;
                     }
-                    if (cloudJson.bills && cloudJson.bills.length > 0 && (!hasRelationalTables || getBills().length === 0)) {
-                        const validBills = cloudJson.bills.filter(b => !deletedBills.includes(String(b.id)) && !deletedBills.includes(String(b.billNumber)));
-                        setStore(STORAGE_KEYS.bills, validBills);
-                    }
-                    if (cloudJson.fuel && cloudJson.fuel.length > 0 && (!hasRelationalTables || getFuelLogs().length === 0)) {
-                        const validFuel = cloudJson.fuel.filter(f => !deletedFuel.includes(String(f.id)));
-                        setStore(STORAGE_KEYS.fuel, validFuel);
-                    }
-                    if (cloudJson.services && cloudJson.services.length > 0 && (!hasRelationalTables || getVehicleServices().length === 0)) {
-                        const validServices = cloudJson.services.filter(s => !deletedServices.includes(String(s.id)));
-                        saveVehicleServices(validServices);
-                    }
-                    if (cloudJson.billCounter) {
-                        const cur = recalibrateBillCounter();
-                        const safeVal = Math.max(cur, parseInt(cloudJson.billCounter, 10) || 0);
-                        setStore(STORAGE_KEYS.billCounter, safeVal);
-                    }
-                    pulledData = true;
                 }
+            } catch (bucketErr) {
+                console.warn('Bucket fetch note:', bucketErr);
             }
-        } catch (bucketErr) {
-            console.warn('Bucket fetch note:', bucketErr);
         }
 
         // Recalibrate bill sequence after sync
@@ -6245,7 +6510,7 @@ async function pullFromSupabase(showToastMsg = true) {
 }
 
 async function syncLocalToSupabase(showSuccessToast = true) {
-    if (!supabaseClient || !isSupabaseConnected) {
+    if (!isSupabaseConnected) {
         showToast('Please connect to Supabase first', 'error');
         return;
     }
@@ -6258,47 +6523,21 @@ async function syncLocalToSupabase(showSuccessToast = true) {
     const bills = getBills();
     const fuel = getFuelLogs();
     const services = getVehicleServices();
+    const salaries = typeof getDriverSalaries === 'function' ? getDriverSalaries() : [];
 
     if (showSuccessToast) showToast('Syncing records to Supabase Cloud...', 'info');
 
-    let billsSynced = 0;
-    let fuelSynced = 0;
-    let servicesSynced = 0;
-
     try {
-        for (const bill of bills) {
-            const row = mapBillToSupabase(bill);
-            const { error } = await supabaseClient.from('bills').upsert(row);
-            if (!error) billsSynced++;
-            else console.warn('Bill sync item warning:', error);
-        }
-
-        for (const log of fuel) {
-            const row = mapFuelToSupabase(log);
-            const { error } = await supabaseClient.from('fuel_logs').upsert(row);
-            if (!error) fuelSynced++;
-            else console.warn('Fuel sync item warning:', error);
-        }
-
-        for (const s of services) {
-            const row = mapVehicleServiceToSupabase(s);
-            const { error } = await supabaseClient.from('vehicle_services').upsert(row);
-            if (!error) servicesSynced++;
-            else console.warn('Service sync item warning:', error);
-        }
-
-        const salaries = getDriverSalaries();
-        let salariesSynced = 0;
-        for (const sal of salaries) {
-            const row = mapDriverSalaryToSupabase(sal);
-            const { error } = await supabaseClient.from('driver_salaries').upsert(row);
-            if (!error) salariesSynced++;
-            else console.warn('Salary sync item warning:', error);
-        }
+        const [billsRes, fuelRes, srvRes, salRes] = await Promise.all([
+            supabaseUpsertTable('bills', bills.map(mapBillToSupabase), 'bill_number'),
+            supabaseUpsertTable('fuel_logs', fuel.map(mapFuelToSupabase)),
+            supabaseUpsertTable('vehicle_services', services.map(mapVehicleServiceToSupabase)),
+            supabaseUpsertTable('driver_salaries', salaries.map(mapDriverSalaryToSupabase))
+        ]);
 
         await persistFleetToSupabase();
         if (showSuccessToast) {
-            showToast(`✅ Synced ${billsSynced}/${bills.length} bills, ${fuelSynced}/${fuel.length} fuel logs, ${servicesSynced}/${services.length} services & ${salariesSynced}/${salaries.length} driver salaries to Supabase! 🚀☁️`, 'success');
+            showToast(`✅ Synced ${billsRes.synced}/${bills.length} bills, ${fuelRes.synced}/${fuel.length} fuel logs, ${srvRes.synced}/${services.length} services & ${salRes.synced}/${salaries.length} driver salaries to Supabase! 🚀☁️`, 'success');
         }
     } catch (e) {
         console.error('Sync error:', e);
@@ -6308,15 +6547,14 @@ async function syncLocalToSupabase(showSuccessToast = true) {
 window.syncLocalToSupabase = syncLocalToSupabase;
 
 async function checkSupabaseTables(verbose = true) {
-    if (!supabaseClient) {
+    if (!isSupabaseConnected) {
         if (verbose) showToast('Connecting to Supabase...', 'info');
-        const ok = await connectToSupabase(null, null, verbose);
-        return ok;
+        return connectToSupabase(null, null, verbose);
     }
     if (verbose) showToast('Verifying database tables in Supabase...', 'info');
 
     try {
-        const { data, error } = await supabaseClient.from('vehicles').select('*').limit(5);
+        const { data, error } = await supabaseSelectTable('vehicles', 5);
         if (error) {
             hasRelationalTables = false;
             updateSupabaseUI(true, 'Tables not found: ' + (error.message || 'PGRST205 error'), false);
@@ -6427,6 +6665,7 @@ function updateSupabaseUI(connected, message, tablesReady = true) {
 
 function setStorageEngine(method) {
     if (method === 'supabase') {
+        try { localStorage.removeItem('sm_manual_local_mode'); } catch (_) {}
         const savedUrl = getStore(STORAGE_KEYS.supabaseUrl) || DEFAULT_SUPABASE_URL;
         const savedKey = getStore(STORAGE_KEYS.supabaseKey) || DEFAULT_SUPABASE_KEY;
         connectToSupabase(savedUrl, savedKey, true);
@@ -6434,6 +6673,7 @@ function setStorageEngine(method) {
         currentStorageMethod = 'local';
         isSupabaseConnected = false;
         setStore(STORAGE_KEYS.storageMethod, 'local');
+        try { localStorage.setItem('sm_manual_local_mode', '1'); } catch (_) {}
         updateSupabaseUI(false, 'Local storage mode selected. Records saved only on this device.');
         showToast('Storage method changed to Local Storage', 'info');
     }
@@ -6489,7 +6729,10 @@ function disconnectSupabase() {
     if (!confirm('Disconnect from Supabase? The app will return to Local Storage mode.')) return;
     supabaseClient = null;
     isSupabaseConnected = false;
-    localStorage.removeItem(STORAGE_KEYS.supabaseUrl);
+    hasRelationalTables = false;
+    currentStorageMethod = 'local';
+    setStore(STORAGE_KEYS.storageMethod, 'local');
+    try { localStorage.setItem('sm_manual_local_mode', '1'); } catch (_) {}
     updateSupabaseUI(false, 'Disconnected from cloud. Using local storage.');
     showToast('Disconnected from Supabase. Back to local mode.', 'info');
 }
@@ -6735,7 +6978,50 @@ ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS driver_name TEXT;
 ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS driver_salary_amount NUMERIC(12,2) DEFAULT 0;
 ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS driver_salary_status TEXT DEFAULT 'paid';
 ALTER TABLE public.bills ALTER COLUMN customer_name DROP NOT NULL;
-ALTER TABLE public.vehicles ADD COLUMN IF NOT EXISTS service_cost NUMERIC(12,2) DEFAULT 0;`;
+ALTER TABLE public.vehicles ADD COLUMN IF NOT EXISTS service_cost NUMERIC(12,2) DEFAULT 0;
+
+-- 13. WEBSITE CUSTOMER BOOKINGS & PUSH SUBSCRIPTIONS TABLES
+CREATE TABLE IF NOT EXISTS public.bookings (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    booking_number TEXT NOT NULL UNIQUE,
+    source_website TEXT DEFAULT 'www.srimoorthytransport.in',
+    customer_name TEXT NOT NULL,
+    customer_phone TEXT NOT NULL,
+    customer_email TEXT,
+    pickup_location TEXT NOT NULL DEFAULT 'Kumbakonam',
+    drop_location TEXT NOT NULL DEFAULT 'Pending Drop',
+    pickup_date DATE DEFAULT CURRENT_DATE,
+    pickup_time TEXT,
+    service_type TEXT DEFAULT 'Household Shifting',
+    vehicle_type TEXT DEFAULT 'Tata Ace',
+    goods_description TEXT,
+    estimated_amount NUMERIC(12,2) DEFAULT 0,
+    status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'assigned', 'in_transit', 'completed', 'cancelled')),
+    assigned_vehicle_id UUID REFERENCES public.vehicles(id) ON DELETE SET NULL,
+    assigned_driver TEXT,
+    converted_bill_id UUID REFERENCES public.bills(id) ON DELETE SET NULL,
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.push_subscriptions (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    endpoint TEXT NOT NULL UNIQUE,
+    keys JSONB NOT NULL,
+    device_info TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.bookings DISABLE ROW LEVEL SECURITY;
+ALTER TABLE public.push_subscriptions DISABLE ROW LEVEL SECURITY;
+
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO anon, authenticated, service_role;`;
 
 function copySupabaseSql() {
     if (navigator.clipboard && navigator.clipboard.writeText) {

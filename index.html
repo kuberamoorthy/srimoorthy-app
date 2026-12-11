@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
     <link rel="preload" as="image" href="logo.png?v=62">
-    <link rel="stylesheet" href="style.css?v=61">
+    <link rel="stylesheet" href="style.css?v=64">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
 </head>
 <body>
@@ -325,7 +325,7 @@
                 <a href="#" class="sidebar-link" onclick="openSupabaseModal(); closeSidebar();">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
                     Supabase Cloud Sync
-                    <span class="sidebar-cloud-tag" id="sidebarCloudTag">Offline</span>
+                    <span class="sidebar-cloud-tag" id="sidebarCloudTag">Connecting...</span>
                 </a>
                 <a href="#" class="sidebar-link" onclick="openInstallModal(); closeSidebar();">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
@@ -2263,7 +2263,7 @@
     <!-- Toast -->
     <div class="toast-container" id="toastContainer"></div>
 
-    <script src="app.js?v=62" defer></script>
+    <script src="app.js?v=64" defer></script>
 </body>
 </html>
 
