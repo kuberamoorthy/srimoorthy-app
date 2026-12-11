@@ -22,7 +22,7 @@ const DEFAULT_SUPABASE_URL = 'https://gusrwwwoammurxzwywmy.supabase.co';
 const DEFAULT_SUPABASE_KEY = 'sb_publishable_hXTr_LSTHmmUcgVk3Y42tA_2VDN6WBU';
 const SUPABASE_STORAGE_BUCKET = 'fleet_storage';
 
-// Sanitize legacy stored keys/URLs and stuck local-mode flags if present in localStorage
+// Auto-connect Supabase by default on every app launch
 (function sanitizeStoredKeys() {
     try {
         const storedKey = localStorage.getItem('sm_supabase_key');
@@ -33,12 +33,9 @@ const SUPABASE_STORAGE_BUCKET = 'fleet_storage';
         if (storedUrl && !storedUrl.includes('.supabase.co')) {
             localStorage.setItem('sm_supabase_url', JSON.stringify(DEFAULT_SUPABASE_URL));
         }
-        // Reset any stuck legacy 'local' flag once so Supabase connects automatically on startup
-        if (!localStorage.getItem('sm_supabase_autoconnect_v1')) {
-            localStorage.setItem('sm_storage_method', JSON.stringify('supabase'));
-            localStorage.removeItem('sm_manual_local_mode');
-            localStorage.setItem('sm_supabase_autoconnect_v1', '1');
-        }
+        // Always ensure auto-connect mode on fresh launch
+        localStorage.setItem('sm_storage_method', JSON.stringify('supabase'));
+        localStorage.removeItem('sm_manual_local_mode');
     } catch (_) {}
 })();
 
@@ -6189,157 +6186,232 @@ function refreshActiveViews() {
     });
 }
 
-async function initSupabase() {
-    const savedUrl = getStore(STORAGE_KEYS.supabaseUrl) || DEFAULT_SUPABASE_URL;
-    const savedKey = getStore(STORAGE_KEYS.supabaseKey) || DEFAULT_SUPABASE_KEY;
-    const savedMethod = getStore(STORAGE_KEYS.storageMethod) || 'supabase';
-    const manualLocal = localStorage.getItem('sm_manual_local_mode') === '1';
+let supabaseManualLocalSession = false;
+let supabaseConnectPromise = null;
+let supabaseReconnectTimer = null;
+let supabaseReconnectAttempt = 0;
 
-    if (savedMethod === 'local' && manualLocal) {
-        currentStorageMethod = 'local';
-        updateSupabaseUI(false, 'Local storage mode active on this device.');
-        return;
+function clearSupabaseReconnectTimer() {
+    if (supabaseReconnectTimer) {
+        clearTimeout(supabaseReconnectTimer);
+        supabaseReconnectTimer = null;
     }
+    supabaseReconnectAttempt = 0;
+}
 
-    const connected = await connectToSupabase(savedUrl, savedKey, false);
-    if ((!connected || !hasRelationalTables) && (savedUrl !== DEFAULT_SUPABASE_URL || savedKey !== DEFAULT_SUPABASE_KEY)) {
-        await connectToSupabase(DEFAULT_SUPABASE_URL, DEFAULT_SUPABASE_KEY, false);
+function scheduleSupabaseAutoReconnect() {
+    if (isSupabaseConnected || supabaseManualLocalSession || supabaseReconnectTimer) return;
+    const delays = [4000, 8000, 15000, 30000];
+    const delay = delays[Math.min(supabaseReconnectAttempt, delays.length - 1)];
+    supabaseReconnectAttempt++;
+    supabaseReconnectTimer = setTimeout(() => {
+        supabaseReconnectTimer = null;
+        if (!isSupabaseConnected && !supabaseManualLocalSession) {
+            initSupabase();
+        }
+    }, delay);
+}
+
+async function ensureSupabaseRealtimeClient(url, key) {
+    if (supabaseClient || !hasRelationalTables) return;
+    const ready = await waitForSupabaseSDK(4000);
+    if (ready && !supabaseClient && isSupabaseConnected && hasRelationalTables) {
+        try {
+            supabaseClient = window.supabase.createClient(url, key, {
+                auth: { persistSession: false, autoRefreshToken: false }
+            });
+            setupSupabaseRealtime();
+        } catch (e) {
+            console.warn('Deferred SDK realtime upgrade notice:', e);
+        }
     }
 }
 
+async function initSupabase() {
+    if (supabaseManualLocalSession) {
+        currentStorageMethod = 'local';
+        updateSupabaseUI(false, 'Local storage mode active on this session.');
+        return false;
+    }
+
+    const savedUrl = getStore(STORAGE_KEYS.supabaseUrl) || DEFAULT_SUPABASE_URL;
+    const savedKey = getStore(STORAGE_KEYS.supabaseKey) || DEFAULT_SUPABASE_KEY;
+
+    const connected = await connectToSupabase(savedUrl, savedKey, false);
+    if ((!connected || !hasRelationalTables) && (savedUrl !== DEFAULT_SUPABASE_URL || savedKey !== DEFAULT_SUPABASE_KEY)) {
+        return connectToSupabase(DEFAULT_SUPABASE_URL, DEFAULT_SUPABASE_KEY, false);
+    }
+    if (!connected) {
+        scheduleSupabaseAutoReconnect();
+    }
+    return connected;
+}
+
 window.addEventListener('online', () => {
-    if (!isSupabaseConnected && localStorage.getItem('sm_manual_local_mode') !== '1') {
+    if (!isSupabaseConnected && !supabaseManualLocalSession) {
+        clearSupabaseReconnectTimer();
+        initSupabase();
+    }
+});
+
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !isSupabaseConnected && !supabaseManualLocalSession) {
+        clearSupabaseReconnectTimer();
         initSupabase();
     }
 });
 
 async function connectToSupabase(url, key, verbose = true) {
-    url = (url || DEFAULT_SUPABASE_URL).trim().replace(/\/+$/, '');
-    let effectiveKey = (key || getStore(STORAGE_KEYS.supabaseKey) || DEFAULT_SUPABASE_KEY).trim();
-
-    const connectBtn = document.getElementById('supabaseConnectBtn');
-    const spinner = document.getElementById('connectBtnSpinner');
-    if (connectBtn && spinner) {
-        spinner.style.display = 'inline';
-        connectBtn.disabled = true;
+    if (supabaseConnectPromise && !verbose) {
+        return supabaseConnectPromise;
     }
 
-    try {
-        const sdkReady = await waitForSupabaseSDK(2500);
-        supabaseClient = sdkReady
-            ? window.supabase.createClient(url, effectiveKey, {
-                auth: { persistSession: false, autoRefreshToken: false }
-            })
-            : null;
+    const runConnect = async () => {
+        url = (url || DEFAULT_SUPABASE_URL).trim().replace(/\/+$/, '');
+        let effectiveKey = (key || getStore(STORAGE_KEYS.supabaseKey) || DEFAULT_SUPABASE_KEY).trim();
 
-        isSupabaseConnected = true;
-        currentStorageMethod = 'supabase';
-        setStore(STORAGE_KEYS.supabaseUrl, url);
-        setStore(STORAGE_KEYS.supabaseKey, key || effectiveKey);
-        setStore(STORAGE_KEYS.storageMethod, 'supabase');
-        try { localStorage.removeItem('sm_manual_local_mode'); } catch (_) {}
-
-        // Snapshot local-only records created offline before cloud pull overwrites localStorage
-        const preLocalBills = getBills();
-        const preLocalFuel = getFuelLogs();
-        const preLocalServices = getVehicleServices();
-        const preLocalSalaries = typeof getDriverSalaries === 'function' ? getDriverSalaries() : [];
-
-        // Test Postgres relational tables (works via SDK or direct REST API)
-        let tablesFound = false;
-        let queryError = null;
-        try {
-            const { data: vData, error: vErr } = await supabaseSelectTable('vehicles', 10);
-            if (!vErr) {
-                tablesFound = true;
-                hasRelationalTables = true;
-                if (vData && vData.length > 0) {
-                    setStore(STORAGE_KEYS.vehicles, vData.map(mapVehicleFromSupabase));
-                }
-            } else {
-                hasRelationalTables = false;
-                queryError = vErr;
-                console.warn('Supabase relational tables check notice:', vErr);
-            }
-        } catch (e) {
-            hasRelationalTables = false;
-            queryError = { message: e?.message || 'Connection failed', isNetworkError: true };
-            console.warn('Supabase table query exception:', e);
-        }
-
-        // Reject network/DNS/auth errors instead of misreporting them as connected ("SQL Setup Needed")
-        if (queryError) {
-            const status = queryError.status;
-            const errMsg = String(queryError.message || '').toLowerCase();
-            const isMissingTableOnly = status === 404 || errMsg.includes('pgrst205') || errMsg.includes('does not exist');
-            if (queryError.isNetworkError || status === 401 || status === 403 || !isMissingTableOnly) {
-                throw new Error(queryError.message || 'Unable to reach Supabase project');
-            }
-        }
-
-        // Update UI status immediately so sidebar/modal reflect active Supabase connection without delay
-        updateSupabaseUI(true, tablesFound
-            ? 'Connected to live Supabase Postgres database. All records sync in real time.'
-            : 'Connected to Supabase project, but database tables (bills, fuel_logs, vehicles) are not created yet. Run the SQL schema to enable saving.',
-            tablesFound
-        );
-
-        // Pull latest cloud data if tables exist
-        if (tablesFound) {
-            await pullFromSupabase(false);
-
-            // Sync only local-only items missing from Postgres (avoids 181 redundant startup upserts)
-            const cloudBillIds = new Set(getBills().map(b => String(b.id)));
-            const cloudBillNums = new Set(getBills().map(b => String(b.billNumber || '')));
-            const cloudFuelIds = new Set(getFuelLogs().map(f => String(f.id)));
-            const cloudServiceIds = new Set(getVehicleServices().map(s => String(s.id)));
-            const cloudSalaryIds = new Set((typeof getDriverSalaries === 'function' ? getDriverSalaries() : []).map(s => String(s.id)));
-
-            const unsyncedBills = preLocalBills.filter(b => b && b.id && !cloudBillIds.has(String(b.id)) && !cloudBillNums.has(String(b.billNumber || '')));
-            const unsyncedFuel = preLocalFuel.filter(f => f && f.id && !cloudFuelIds.has(String(f.id)));
-            const unsyncedServices = preLocalServices.filter(s => s && s.id && !cloudServiceIds.has(String(s.id)));
-            const unsyncedSalaries = preLocalSalaries.filter(s => s && s.id && !cloudSalaryIds.has(String(s.id)));
-
-            if (unsyncedBills.length || unsyncedFuel.length || unsyncedServices.length || unsyncedSalaries.length) {
-                await Promise.all([
-                    unsyncedBills.length ? supabaseUpsertTable('bills', unsyncedBills.map(mapBillToSupabase), 'bill_number') : Promise.resolve(),
-                    unsyncedFuel.length ? supabaseUpsertTable('fuel_logs', unsyncedFuel.map(mapFuelToSupabase)) : Promise.resolve(),
-                    unsyncedServices.length ? supabaseUpsertTable('vehicle_services', unsyncedServices.map(mapVehicleServiceToSupabase)) : Promise.resolve(),
-                    unsyncedSalaries.length ? supabaseUpsertTable('driver_salaries', unsyncedSalaries.map(mapDriverSalaryToSupabase)) : Promise.resolve()
-                ]);
-                await pullFromSupabase(false);
-            }
-        }
-
-        // Setup realtime if SDK & relational tables are available
-        if (hasRelationalTables && supabaseClient) {
-            setupSupabaseRealtime();
-        }
-
-        // Refresh UI smoothly without freezing desktop thread
-        refreshActiveViews();
-
-        // Keep storage bucket backup non-blocking
-        persistFleetToSupabase();
-
-        if (verbose) {
-            if (tablesFound) {
-                showToast('Connected to Supabase Cloud Database! ☁️🚀', 'success');
-            } else {
-                showToast('Connected to Supabase! Run SQL schema to create tables.', 'warning');
-            }
-        }
-        return true;
-    } catch (err) {
-        console.error('Connection failed:', err);
-        isSupabaseConnected = false;
-        updateSupabaseUI(false, `Connection issue: ${err.message || 'Check URL and key'}`);
-        if (verbose) showToast(`Connection failed: ${err.message}`, 'error');
-        return false;
-    } finally {
+        const connectBtn = document.getElementById('supabaseConnectBtn');
+        const spinner = document.getElementById('connectBtnSpinner');
         if (connectBtn && spinner) {
-            spinner.style.display = 'none';
-            connectBtn.disabled = false;
+            spinner.style.display = 'inline';
+            connectBtn.disabled = true;
+        }
+
+        try {
+            const sdkReadyNow = !!(window.supabase && typeof window.supabase.createClient === 'function');
+            supabaseClient = sdkReadyNow
+                ? window.supabase.createClient(url, effectiveKey, {
+                    auth: { persistSession: false, autoRefreshToken: false }
+                })
+                : null;
+
+            isSupabaseConnected = true;
+            currentStorageMethod = 'supabase';
+            supabaseManualLocalSession = false;
+            clearSupabaseReconnectTimer();
+            setStore(STORAGE_KEYS.supabaseUrl, url);
+            setStore(STORAGE_KEYS.supabaseKey, key || effectiveKey);
+            setStore(STORAGE_KEYS.storageMethod, 'supabase');
+            try { localStorage.removeItem('sm_manual_local_mode'); } catch (_) {}
+
+            // Snapshot local-only records created offline before cloud pull overwrites localStorage
+            const preLocalBills = getBills();
+            const preLocalFuel = getFuelLogs();
+            const preLocalServices = getVehicleServices();
+            const preLocalSalaries = typeof getDriverSalaries === 'function' ? getDriverSalaries() : [];
+
+            // Test Postgres relational tables immediately (zero-wait SDK or REST API)
+            let tablesFound = false;
+            let queryError = null;
+            try {
+                const { data: vData, error: vErr } = await supabaseSelectTable('vehicles', 10);
+                if (!vErr) {
+                    tablesFound = true;
+                    hasRelationalTables = true;
+                    if (vData && vData.length > 0) {
+                        setStore(STORAGE_KEYS.vehicles, vData.map(mapVehicleFromSupabase));
+                    }
+                } else {
+                    hasRelationalTables = false;
+                    queryError = vErr;
+                    console.warn('Supabase relational tables check notice:', vErr);
+                }
+            } catch (e) {
+                hasRelationalTables = false;
+                queryError = { message: e?.message || 'Connection failed', isNetworkError: true };
+                console.warn('Supabase table query exception:', e);
+            }
+
+            // Reject network/DNS/auth errors instead of misreporting them as connected ("SQL Setup Needed")
+            if (queryError) {
+                const status = queryError.status;
+                const errMsg = String(queryError.message || '').toLowerCase();
+                const isMissingTableOnly = status === 404 || errMsg.includes('pgrst205') || errMsg.includes('does not exist');
+                if (queryError.isNetworkError || status === 401 || status === 403 || !isMissingTableOnly) {
+                    throw new Error(queryError.message || 'Unable to reach Supabase project');
+                }
+            }
+
+            // Update UI status immediately so sidebar/modal reflect active Supabase connection without delay
+            updateSupabaseUI(true, tablesFound
+                ? 'Auto-connected to live Supabase Postgres database. All records sync in real time.'
+                : 'Connected to Supabase project, but database tables (bills, fuel_logs, vehicles) are not created yet. Run the SQL schema to enable saving.',
+                tablesFound
+            );
+
+            // Pull latest cloud data if tables exist
+            if (tablesFound) {
+                await pullFromSupabase(false);
+
+                // Sync only local-only items missing from Postgres (avoids 181 redundant startup upserts)
+                const cloudBillIds = new Set(getBills().map(b => String(b.id)));
+                const cloudBillNums = new Set(getBills().map(b => String(b.billNumber || '')));
+                const cloudFuelIds = new Set(getFuelLogs().map(f => String(f.id)));
+                const cloudServiceIds = new Set(getVehicleServices().map(s => String(s.id)));
+                const cloudSalaryIds = new Set((typeof getDriverSalaries === 'function' ? getDriverSalaries() : []).map(s => String(s.id)));
+
+                const unsyncedBills = preLocalBills.filter(b => b && b.id && !cloudBillIds.has(String(b.id)) && !cloudBillNums.has(String(b.billNumber || '')));
+                const unsyncedFuel = preLocalFuel.filter(f => f && f.id && !cloudFuelIds.has(String(f.id)));
+                const unsyncedServices = preLocalServices.filter(s => s && s.id && !cloudServiceIds.has(String(s.id)));
+                const unsyncedSalaries = preLocalSalaries.filter(s => s && s.id && !cloudSalaryIds.has(String(s.id)));
+
+                if (unsyncedBills.length || unsyncedFuel.length || unsyncedServices.length || unsyncedSalaries.length) {
+                    await Promise.all([
+                        unsyncedBills.length ? supabaseUpsertTable('bills', unsyncedBills.map(mapBillToSupabase), 'bill_number') : Promise.resolve(),
+                        unsyncedFuel.length ? supabaseUpsertTable('fuel_logs', unsyncedFuel.map(mapFuelToSupabase)) : Promise.resolve(),
+                        unsyncedServices.length ? supabaseUpsertTable('vehicle_services', unsyncedServices.map(mapVehicleServiceToSupabase)) : Promise.resolve(),
+                        unsyncedSalaries.length ? supabaseUpsertTable('driver_salaries', unsyncedSalaries.map(mapDriverSalaryToSupabase)) : Promise.resolve()
+                    ]);
+                    await pullFromSupabase(false);
+                }
+            }
+
+            // Setup realtime immediately or upgrade once deferred SDK finishes loading
+            if (hasRelationalTables) {
+                if (supabaseClient) {
+                    setupSupabaseRealtime();
+                } else {
+                    ensureSupabaseRealtimeClient(url, effectiveKey);
+                }
+            }
+
+            // Refresh UI smoothly without freezing desktop thread
+            refreshActiveViews();
+
+            // Keep storage bucket backup non-blocking
+            persistFleetToSupabase();
+
+            if (verbose) {
+                if (tablesFound) {
+                    showToast('Connected to Supabase Cloud Database! ☁️🚀', 'success');
+                } else {
+                    showToast('Connected to Supabase! Run SQL schema to create tables.', 'warning');
+                }
+            }
+            return true;
+        } catch (err) {
+            console.error('Connection failed:', err);
+            isSupabaseConnected = false;
+            supabaseClient = null;
+            updateSupabaseUI(false, `Retrying auto-connect... (${err.message || 'Check network'})`);
+            scheduleSupabaseAutoReconnect();
+            if (verbose) showToast(`Connection failed: ${err.message}`, 'error');
+            return false;
+        } finally {
+            if (connectBtn && spinner) {
+                spinner.style.display = 'none';
+                connectBtn.disabled = false;
+            }
+        }
+    };
+
+    const p = runConnect();
+    supabaseConnectPromise = p;
+    try {
+        return await p;
+    } finally {
+        if (supabaseConnectPromise === p) {
+            supabaseConnectPromise = null;
         }
     }
 }
@@ -6665,16 +6737,19 @@ function updateSupabaseUI(connected, message, tablesReady = true) {
 
 function setStorageEngine(method) {
     if (method === 'supabase') {
+        supabaseManualLocalSession = false;
+        clearSupabaseReconnectTimer();
         try { localStorage.removeItem('sm_manual_local_mode'); } catch (_) {}
         const savedUrl = getStore(STORAGE_KEYS.supabaseUrl) || DEFAULT_SUPABASE_URL;
         const savedKey = getStore(STORAGE_KEYS.supabaseKey) || DEFAULT_SUPABASE_KEY;
         connectToSupabase(savedUrl, savedKey, true);
     } else {
+        supabaseManualLocalSession = true;
+        clearSupabaseReconnectTimer();
         currentStorageMethod = 'local';
         isSupabaseConnected = false;
         setStore(STORAGE_KEYS.storageMethod, 'local');
-        try { localStorage.setItem('sm_manual_local_mode', '1'); } catch (_) {}
-        updateSupabaseUI(false, 'Local storage mode selected. Records saved only on this device.');
+        updateSupabaseUI(false, 'Local storage mode selected for this session. Auto-connects again on next load.');
         showToast('Storage method changed to Local Storage', 'info');
     }
 }
@@ -6698,6 +6773,12 @@ function openSupabaseModal() {
     }
 
     if (modal) modal.classList.add('show');
+
+    // Auto-connect right away if currently disconnected when user opens Cloud panel
+    if (!isSupabaseConnected && !supabaseManualLocalSession) {
+        clearSupabaseReconnectTimer();
+        initSupabase();
+    }
 }
 
 function closeSupabaseModal() {
@@ -6726,15 +6807,16 @@ async function saveSupabaseConfig(event) {
 }
 
 function disconnectSupabase() {
-    if (!confirm('Disconnect from Supabase? The app will return to Local Storage mode.')) return;
+    if (!confirm('Disconnect from Supabase for this session? The app will auto-connect again on next reload.')) return;
+    supabaseManualLocalSession = true;
+    clearSupabaseReconnectTimer();
     supabaseClient = null;
     isSupabaseConnected = false;
     hasRelationalTables = false;
     currentStorageMethod = 'local';
     setStore(STORAGE_KEYS.storageMethod, 'local');
-    try { localStorage.setItem('sm_manual_local_mode', '1'); } catch (_) {}
-    updateSupabaseUI(false, 'Disconnected from cloud. Using local storage.');
-    showToast('Disconnected from Supabase. Back to local mode.', 'info');
+    updateSupabaseUI(false, 'Disconnected for this session. Auto-connects on next load.');
+    showToast('Disconnected from Supabase for this session.', 'info');
 }
 
 async function resetDatabase() {
