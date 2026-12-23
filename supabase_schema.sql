@@ -67,10 +67,13 @@ CREATE TABLE IF NOT EXISTS public.driver_salaries (
     id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
     date DATE NOT NULL,
     driver_name TEXT NOT NULL,
+    driver_phone TEXT,
     amount NUMERIC(12,2) NOT NULL,
     status TEXT DEFAULT 'paid' CHECK (status IN ('paid', 'unpaid')),
     vehicle_id UUID REFERENCES public.vehicles(id) ON DELETE SET NULL,
     notes TEXT,
+    whatsapp_sent BOOLEAN DEFAULT false,
+    whatsapp_sent_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -186,6 +189,9 @@ ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS driver_salary_amount NUMERIC(1
 ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS driver_salary_status TEXT DEFAULT 'paid';
 ALTER TABLE public.bills ALTER COLUMN customer_name DROP NOT NULL;
 ALTER TABLE public.vehicles ADD COLUMN IF NOT EXISTS service_cost NUMERIC(12,2) DEFAULT 0;
+ALTER TABLE public.driver_salaries ADD COLUMN IF NOT EXISTS driver_phone TEXT;
+ALTER TABLE public.driver_salaries ADD COLUMN IF NOT EXISTS whatsapp_sent BOOLEAN DEFAULT false;
+ALTER TABLE public.driver_salaries ADD COLUMN IF NOT EXISTS whatsapp_sent_at TIMESTAMPTZ;
 
 -- ========================================================
 -- 13. WEBSITE CUSTOMER BOOKINGS TABLE (www.srimoorthytransport.in)

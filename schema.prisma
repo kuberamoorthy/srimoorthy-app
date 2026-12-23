@@ -86,16 +86,19 @@ model FuelLog {
 
 // 4. DRIVER SALARIES MODEL
 model DriverSalary {
-  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  date       DateTime  @db.Date
-  driverName String    @map("driver_name") @db.Text
-  amount     Decimal   @db.Decimal(12, 2)
-  status     String    @default("paid") @db.Text
-  vehicleId  String?   @map("vehicle_id") @db.Uuid
-  vehicle    Vehicle?  @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
-  notes      String?   @db.Text
-  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  date           DateTime  @db.Date
+  driverName     String    @map("driver_name") @db.Text
+  driverPhone    String?   @map("driver_phone") @db.Text
+  amount         Decimal   @db.Decimal(12, 2)
+  status         String    @default("paid") @db.Text
+  vehicleId      String?   @map("vehicle_id") @db.Uuid
+  vehicle        Vehicle?  @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  notes          String?   @db.Text
+  whatsappSent   Boolean   @default(false) @map("whatsapp_sent")
+  whatsappSentAt DateTime? @map("whatsapp_sent_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("driver_salaries")
 }

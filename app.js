@@ -14,7 +14,12 @@ const STORAGE_KEYS = {
     dieselRate: 'sm_diesel_rate',
     supabaseUrl: 'sm_supabase_url',
     supabaseKey: 'sm_supabase_key',
-    storageMethod: 'sm_storage_method'
+    storageMethod: 'sm_storage_method',
+    employeePhones: 'sm_employee_phones',
+    salaryMeta: 'sm_salary_meta',
+    whatsappConfig: 'sm_whatsapp_config',
+    drivers: 'sm_admin_drivers',
+    deletedVehicles: 'sm_deleted_vehicles'
 };
 
 // Preset Supabase Cloud Configuration (Client-Safe Publishable Key only)
@@ -36,6 +41,37 @@ const SUPABASE_STORAGE_BUCKET = 'fleet_storage';
         // Always ensure auto-connect mode on fresh launch
         localStorage.setItem('sm_storage_method', JSON.stringify('supabase'));
         localStorage.removeItem('sm_manual_local_mode');
+
+        // Purge any leftover test artifacts from localStorage cache on startup
+        const testDriverNames = new Set(['_Test_WA_WebhookEmp', '_Test_WA_Employee', '_E2E_NewDriver']);
+        const testBillCustomers = new Set(['_E2E_BILL_TEST_1', '_E2E_BILL_TEST_2', '_E2E_BOOKING_TEST']);
+        const purgeList = (key, pred) => {
+            const raw = localStorage.getItem(key);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+                const next = parsed.filter(item => !pred(item));
+                if (next.length !== parsed.length) localStorage.setItem(key, JSON.stringify(next));
+            }
+        };
+        purgeList('sm_driver_salaries', s => s && testDriverNames.has(s.driverName));
+        purgeList('sm_admin_drivers', d => d && testDriverNames.has(d.name));
+        purgeList('sm_bills', b => b && testBillCustomers.has(b.customerName));
+        purgeList('sm_vehicles', v => v && v.number === 'TN68ZZ9988');
+        const rawPhones = localStorage.getItem('sm_employee_phones');
+        if (rawPhones) {
+            const phoneObj = JSON.parse(rawPhones);
+            if (phoneObj && typeof phoneObj === 'object') {
+                let changed = false;
+                for (const k of Object.keys(phoneObj)) {
+                    if (k.toLowerCase().includes('_test_wa') || k.toLowerCase().includes('_e2e_')) {
+                        delete phoneObj[k];
+                        changed = true;
+                    }
+                }
+                if (changed) localStorage.setItem('sm_employee_phones', JSON.stringify(phoneObj));
+            }
+        }
     } catch (_) {}
 })();
 
@@ -44,6 +80,7 @@ let supabaseClient = null;
 let isSupabaseConnected = false;
 let hasRelationalTables = false;
 let currentStorageMethod = 'supabase';
+let hasDriverSalaryPhoneColumns = null;
 
 // ===== DEFAULT VEHICLES =====
 const DEFAULT_VEHICLES = [
@@ -94,14 +131,60 @@ function setStore(key, data) {
     }
 }
 
-function getVehicles() {
-    let vehicles = getStore(STORAGE_KEYS.vehicles);
-    if (!vehicles || vehicles.length === 0) {
-        vehicles = DEFAULT_VEHICLES;
-        setStore(STORAGE_KEYS.vehicles, vehicles);
-    }
-    return vehicles;
+function getDeletedVehicleTokens() {
+    const list = getStore(STORAGE_KEYS.deletedVehicles);
+    return Array.isArray(list) ? list : [];
 }
+
+function recordDeletedVehicle(v) {
+    if (!v) return;
+    const list = new Set(getDeletedVehicleTokens().map(x => String(x)));
+    if (v.id) list.add(String(v.id));
+    if (v.uuid) list.add(String(v.uuid));
+    if (v.number) list.add('plate:' + normalizePlateNumber(v.number));
+    setStore(STORAGE_KEYS.deletedVehicles, Array.from(list));
+}
+
+function unmarkDeletedVehicle(v) {
+    if (!v) return;
+    const plateTok = v.number ? ('plate:' + normalizePlateNumber(v.number)) : '';
+    const filtered = getDeletedVehicleTokens().filter(tok =>
+        String(tok) !== String(v.id) &&
+        String(tok) !== String(v.uuid) &&
+        (!plateTok || String(tok) !== plateTok)
+    );
+    setStore(STORAGE_KEYS.deletedVehicles, filtered);
+}
+
+function isVehicleDeleted(v) {
+    if (!v) return false;
+    const list = getDeletedVehicleTokens();
+    if (!list.length) return false;
+    const set = new Set(list.map(x => String(x)));
+    if (v.id && set.has(String(v.id))) return true;
+    if (v.uuid && set.has(String(v.uuid))) return true;
+    if (v.number && set.has('plate:' + normalizePlateNumber(v.number))) return true;
+    return false;
+}
+
+function getVehicles() {
+    let rawStored = null;
+    try {
+        rawStored = localStorage.getItem(STORAGE_KEYS.vehicles);
+    } catch (_) {}
+    if (rawStored === null) {
+        const seeded = DEFAULT_VEHICLES.filter(v => !isVehicleDeleted(v));
+        setStore(STORAGE_KEYS.vehicles, seeded);
+        return seeded;
+    }
+    const vehicles = getStore(STORAGE_KEYS.vehicles);
+    return Array.isArray(vehicles) ? vehicles : [];
+}
+
+function saveVehicles(vehicles) {
+    setStore(STORAGE_KEYS.vehicles, Array.isArray(vehicles) ? vehicles : []);
+}
+window.saveVehicles = saveVehicles;
 
 function getBills() {
     return getStore(STORAGE_KEYS.bills) || [];
@@ -423,13 +506,22 @@ function toggleThemeMode() {
 
 // ===== LIVE REALTIME CLOCK & STATUS =====
 function startLiveClock() {
+    const dateEl = document.getElementById('currentDate');
+    if (!dateEl) return;
+    dateEl.innerHTML = '<span class="live-clock-time"></span> <span style="opacity:0.35;">|</span> <span class="live-clock-date"></span>';
+    const timeSpan = dateEl.querySelector('.live-clock-time');
+    const dateSpan = dateEl.querySelector('.live-clock-date');
+    let lastDateStr = '';
+
     function updateClock() {
         const now = new Date();
-        const dateEl = document.getElementById('currentDate');
-        if (dateEl) {
-            const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-            const dateStr = now.toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
-            dateEl.innerHTML = `<span class="live-clock-time">${timeStr}</span> <span style="opacity:0.35;">|</span> <span class="live-clock-date">${dateStr}</span>`;
+        if (timeSpan) {
+            timeSpan.textContent = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+        const dateStr = now.toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+        if (dateSpan && dateStr !== lastDateStr) {
+            dateSpan.textContent = dateStr;
+            lastDateStr = dateStr;
         }
     }
     updateClock();
@@ -438,11 +530,15 @@ function startLiveClock() {
 
 // ===== COMMAND PALETTE (Ctrl+K) =====
 const COMMAND_ITEMS = [
-    { id: 'nav-dash', title: 'Dashboard', desc: 'Overview of fleet KPIs & live telemetry', icon: '📊', category: 'Navigation', action: () => navigateTo('dashboard') },
-    { id: 'nav-veh', title: 'Vehicles & Fleet Units', desc: 'Manage 3 registered trucks and live telematics', icon: '🚚', category: 'Navigation', action: () => navigateTo('vehicles') },
+    { id: 'nav-dash', title: 'Dashboard', desc: 'Overview of fleet KPIs & monthly summary', icon: '📊', category: 'Navigation', action: () => navigateTo('dashboard') },
+    { id: 'nav-veh', title: 'Vehicles & Fleet Units', desc: 'View fleet profitability, trips and services', icon: '🚚', category: 'Navigation', action: () => navigateTo('vehicles') },
     { id: 'nav-bills', title: 'Billing & Invoices', desc: 'Create, search, filter and print trip invoices', icon: '📄', category: 'Navigation', action: () => navigateTo('billing') },
     { id: 'nav-fuel', title: 'Fuel Logs & Mileage', desc: 'Track diesel logs, expenses and kilometer rates', icon: '⛽', category: 'Navigation', action: () => navigateTo('fuel') },
     { id: 'nav-rep', title: 'Financial Analytics & Reports', desc: 'Profit & Loss, vehicle breakdown, revenue charts', icon: '📈', category: 'Navigation', action: () => navigateTo('reports') },
+    { id: 'nav-admin', title: 'Admin Settings (Vehicles & Drivers)', desc: 'Add/remove vehicles, manage drivers & WhatsApp automation', icon: '⚙️', category: 'Admin', action: () => navigateTo('admin') },
+    { id: 'act-add-veh', title: 'Add New Fleet Vehicle', desc: 'Register a truck or mini-van into the fleet', icon: '➕', category: 'Admin', action: () => openAdminVehicleModal() },
+    { id: 'act-add-drv', title: 'Add New Driver / Employee', desc: 'Add driver name, mobile number & assigned vehicle', icon: '👤', category: 'Admin', action: () => openAdminDriverModal() },
+    { id: 'act-wa', title: 'WhatsApp Salary Alert Settings', desc: 'Configure Instant WhatsApp, Webhook or Meta Cloud API', icon: '💬', category: 'Admin', action: openWhatsAppConfigModal },
     { id: 'act-bill', title: 'Create New Bill', desc: 'Quick dispatch new customer invoice', icon: '➕', category: 'Quick Action', action: () => { navigateTo('billing'); setTimeout(openBillModal, 200); } },
     { id: 'act-fuel', title: 'Log Diesel Fuel', desc: 'Add fuel fill-up, liters, rate and odometer', icon: '⛽', category: 'Quick Action', action: () => { navigateTo('fuel'); setTimeout(openFuelModal, 200); } },
     { id: 'act-gps', title: 'Launch Fleet Live GPS', desc: 'Open Fleetocity satellite cockpit in new window', icon: '🛰️', category: 'Telemetry', action: () => window.open('https://app.fleetocity.co.in', '_blank') },
@@ -1148,8 +1244,9 @@ function initApp() {
     // Initialize vehicles
     getVehicles();
 
-    // Populate vehicle dropdowns
+    // Populate vehicle & driver dropdowns cleanly
     populateVehicleDropdowns();
+    populateDriverDropdowns();
 
     // Recalibrate bill counter so unbooked modal opens do not artificially advance bill numbers
     recalibrateBillCounter();
@@ -1157,23 +1254,11 @@ function initApp() {
     // Populate month filter
     populateMonthFilter();
 
-    // Render active page (Dashboard) immediately for ultra-fast first paint
+    // Mark off-screen views dirty for fast instant on-demand mobile rendering
+    markOffscreenPagesDirty(currentPage);
+
+    // Render active page only for fastest mobile startup
     renderDashboard();
-
-    // Defer non-active page renders to idle time so desktop thread stays instantaneous
-    const deferIdleInit = (typeof window.requestIdleCallback === 'function') 
-        ? window.requestIdleCallback 
-        : (cb) => setTimeout(cb, 120);
-
-    deferIdleInit(() => {
-        try {
-            if (typeof renderVehicles === 'function') renderVehicles();
-            if (typeof renderBills === 'function') renderBills();
-            if (typeof renderFuelLogs === 'function') renderFuelLogs();
-        } catch (e) {
-            console.warn('[Performance] Idle render note:', e);
-        }
-    });
 
     // Check notifications
     updateNotifications();
@@ -1215,6 +1300,13 @@ function initApp() {
 
 // ===== NAVIGATION =====
 let currentPage = 'dashboard';
+const dirtyPages = new Set(['vehicles', 'billing', 'fuel', 'reports', 'bookings', 'admin']);
+
+function markOffscreenPagesDirty(exceptPage = currentPage) {
+    ['dashboard', 'vehicles', 'billing', 'fuel', 'reports', 'bookings', 'admin'].forEach(p => {
+        if (p !== exceptPage) dirtyPages.add(p);
+    });
+}
 
 function navigateTo(page) {
     if (!isUserAuthenticated()) {
@@ -1238,15 +1330,14 @@ function navigateTo(page) {
     const activeLink = document.querySelector(`.sidebar-link[data-page="${page}"]`);
     if (activeLink) activeLink.classList.add('active');
 
-
-
     // Close sidebar
     closeSidebar();
 
-    // Scroll to top
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    // Fast jump to top on mobile/desktop without laggy smooth scroll delay
+    window.scrollTo(0, 0);
 
-    // Refresh data
+    // Render target page on-demand
+    dirtyPages.delete(page);
     if (page === 'dashboard') {
         renderDashboard();
     } else if (page === 'reports') {
@@ -1254,12 +1345,17 @@ function navigateTo(page) {
     } else if (page === 'vehicles') {
         if (typeof renderVehicles === 'function') renderVehicles();
     } else if (page === 'billing') {
-        if (typeof renderBills === 'function') renderBills();
+        if (typeof renderQuickDriverChips === 'function') renderQuickDriverChips();
+        if (typeof filterBills === 'function') filterBills();
+        else if (typeof renderBills === 'function') renderBills();
     } else if (page === 'fuel') {
+        if (typeof populateDriverDropdowns === 'function') populateDriverDropdowns();
         if (typeof renderFuelLogs === 'function') renderFuelLogs();
     } else if (page === 'bookings') {
         if (typeof renderWebsiteBookings === 'function') renderWebsiteBookings();
         if (typeof loadWebsiteBookings === 'function') loadWebsiteBookings(false);
+    } else if (page === 'admin') {
+        if (typeof renderAdminSettings === 'function') renderAdminSettings();
     }
 }
 
@@ -1346,7 +1442,7 @@ function closeQuickAdd() {
 // ===== VEHICLE DROPDOWNS =====
 function populateVehicleDropdowns() {
     const vehicles = getVehicles();
-    const selectors = ['billVehicle', 'fuelVehicle', 'billVehicleFilter', 'fuelVehicleFilter', 'dsVehicle', 'serviceVehicle'];
+    const selectors = ['billVehicle', 'fuelVehicle', 'billVehicleFilter', 'fuelVehicleFilter', 'dsVehicle', 'serviceVehicle', 'adVehicleId'];
     selectors.forEach(id => {
         const select = document.getElementById(id);
         if (!select) return;
@@ -1354,7 +1450,7 @@ function populateVehicleDropdowns() {
         // Keep first option
         const firstOption = select.options[0];
         select.innerHTML = '';
-        select.appendChild(firstOption);
+        if (firstOption) select.appendChild(firstOption);
         vehicles.forEach(v => {
             const opt = document.createElement('option');
             opt.value = v.id;
@@ -1670,67 +1766,16 @@ function renderDashboard() {
         netProfitCard.classList.toggle('glow-red', monthlyNetProfit < 0);
     }
 
-    // 3. Render Recent Activity for Selected Month (or overall if none in month)
-    const activityBills = monthlyBills.length > 0 ? monthlyBills : allBills;
-    const activityFuel = monthlyFuel.length > 0 ? monthlyFuel : allFuel;
-    renderRecentActivity(activityBills, activityFuel);
-
-    // 4. Render Fleet Cards (Vehicles stats for THIS MONTH)
+    // 3. Render Fleet Status Strip & Fleet Cards (Vehicles stats for THIS MONTH)
+    updateDashboardFleetStrip(vehicles);
     renderFleetCards(vehicles, monthlyBills, monthlyFuel);
 }
 
-function renderRecentActivity(bills, fuel) {
-    const container = document.getElementById('recentActivity');
-    if (!container) return;
-    const activities = [];
-
-    bills.forEach(b => {
-        const v = getVehicleById(b.vehicleId);
-        activities.push({
-            type: 'bill',
-            title: `Bill ${b.billNumber} - ${b.customerName || (b.isLocalIncome ? 'Local Income Run' : 'Direct Trip')}`,
-            meta: v ? getVehicleDisplay(v) : '',
-            amount: formatCurrency(b.grandTotal),
-            date: b.date,
-            timestamp: new Date(b.date).getTime()
-        });
-    });
-
-    fuel.forEach(f => {
-        const v = getVehicleById(f.vehicleId);
-        activities.push({
-            type: 'fuel',
-            title: `Fuel - ${f.litres}L at ${f.station || 'Unknown Station'}`,
-            meta: v ? getVehicleDisplay(v) : '',
-            amount: formatCurrency(f.totalAmount),
-            date: f.date,
-            timestamp: new Date(f.date).getTime()
-        });
-    });
-
-    activities.sort((a, b) => b.timestamp - a.timestamp);
-
-    if (activities.length === 0) {
-        container.innerHTML = `
-            <div class="empty-state">
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                <p>No transactions recorded for this month.</p>
-            </div>`;
-        return;
-    }
-
-    container.innerHTML = activities.slice(0, 8).map(a => `
-        <div class="activity-item">
-            <div class="activity-dot ${a.type}"></div>
-            <div class="activity-info">
-                <div class="activity-title">${a.title}</div>
-                <div class="activity-meta">${a.meta} • ${formatDate(a.date)}</div>
-            </div>
-            <div class="activity-amount" style="color: ${a.type === 'bill' ? 'var(--green)' : 'var(--red)'}">
-                ${a.type === 'bill' ? '+' : '-'}${a.amount}
-            </div>
-        </div>
-    `).join('');
+function updateDashboardFleetStrip(vehiclesList) {
+    const vehicles = vehiclesList || getVehicles();
+    const headerLabel = document.getElementById('headerActiveVehiclesLabel');
+    const activeCount = vehicles.filter(v => (v.status || 'active') === 'active').length;
+    if (headerLabel) headerLabel.textContent = `${activeCount}/${vehicles.length} ACTIVE`;
 }
 
 function renderFleetCards(vehicles, bills, fuel) {
@@ -1787,6 +1832,15 @@ function renderVehicles() {
     const container = document.getElementById('vehicleGrid');
     if (!container) return;
 
+    if (vehicles.length === 0) {
+        container.innerHTML = `
+            <div class="empty-state" style="grid-column:1 / -1;">
+                <p>No vehicles added yet. Click <strong>Add Vehicle</strong> to register your first truck.</p>
+                <button type="button" class="btn-primary-app" style="margin-top:12px;" onclick="openAdminVehicleModal()">Add Vehicle</button>
+            </div>`;
+        return;
+    }
+
     container.innerHTML = vehicles.map(v => {
         const vBills = bills.filter(b => isItemForVehicle(b.vehicleId, v));
         const vFuel = fuel.filter(f => isItemForVehicle(f.vehicleId, v));
@@ -1804,6 +1858,7 @@ function renderVehicles() {
 
         const totalExpenses = fuelCost + driverSalary + serviceCost;
         const vNetProfit = earnings - totalExpenses;
+        const safeId = escapeWaHtml(v.id);
 
         return `
         <div class="vehicle-card">
@@ -1812,8 +1867,8 @@ function renderVehicles() {
                     <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
                 </div>
                 <div class="vehicle-info">
-                    <h3>${v.name}</h3>
-                    <div style="margin-top:6px;"><span class="plate-hsrp"><span class="ind-tag">IND</span>${v.number}</span></div>
+                    <h3>${escapeWaHtml(v.name)}</h3>
+                    <div style="margin-top:6px;"><span class="plate-hsrp"><span class="ind-tag">IND</span>${escapeWaHtml(v.number)}</span></div>
                 </div>
             </div>
             <div class="vehicle-stats-grid">
@@ -1833,7 +1888,7 @@ function renderVehicles() {
                     <span class="v-label">Fuel Used</span>
                     <span class="v-value">${totalLitres.toFixed(1)}L</span>
                 </div>
-                <div class="vehicle-stat-item" style="border:1px solid rgba(239,82,38,0.25);background:rgba(239,82,38,0.06);">
+                <div class="vehicle-stat-item" style="border:1px solid rgba(232,93,4,0.22);background:rgba(232,93,4,0.05);">
                     <span class="v-label" style="color:var(--orange);">Service Expense</span>
                     <span class="v-value" style="color:var(--orange);">${formatCurrency(serviceCost)}</span>
                 </div>
@@ -1842,20 +1897,19 @@ function renderVehicles() {
                     <span class="v-value" style="color:${vNetProfit >= 0 ? 'var(--green)' : 'var(--red)'};">${formatCurrency(vNetProfit)}</span>
                 </div>
             </div>
-            <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-                <button type="button" class="vehicle-service-action-btn" onclick="openVehicleServiceModal(null, '${v.id}')" title="Log service expense for ${v.number}">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
-                    + Service Expense
-                </button>
-                <div style="display:flex;align-items:center;gap:10px;">
-                    <span style="font-size:12px;color:var(--text-muted);display:flex;align-items:center;gap:6px;">
-                        <span class="live-blink" style="background:#10B981;width:7px;height:7px;border-radius:50%;display:inline-block;"></span> GPS
-                    </span>
-                    <a href="https://app.fleetocity.co.in" target="_blank" rel="noopener noreferrer" class="vehicle-gps-action-btn">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"/><circle cx="12" cy="10" r="3"/></svg>
-                        Live GPS
-                    </a>
+            <div class="vehicle-card-footer-actions">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="vehicle-service-action-btn" onclick="openVehicleServiceModal(null, '${safeId}')" title="Log service expense for ${escapeWaHtml(v.number)}">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                        Service
+                    </button>
+                    <button type="button" class="admin-btn-xs" onclick="openAdminVehicleModal('${safeId}')">Edit</button>
+                    <button type="button" class="admin-btn-xs danger" onclick="deleteAdminVehicleById('${safeId}')">Delete</button>
                 </div>
+                <a href="https://app.fleetocity.co.in" target="_blank" rel="noopener noreferrer" class="vehicle-gps-action-btn">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"/><circle cx="12" cy="10" r="3"/></svg>
+                    Live GPS
+                </a>
             </div>
         </div>`;
     }).join('');
@@ -1884,56 +1938,1301 @@ function saveDriverSalaries(list) {
 }
 window.saveDriverSalaries = saveDriverSalaries;
 
-// Helper: Known drivers from system (Kumar, Thanda Padi guaranteed)
+// ===================================================
+// SELF-SERVICE ADMIN SETTINGS: DRIVERS & FLEET VEHICLES
+// ===================================================
+function getManagedDriverState() {
+    let raw = null;
+    try { raw = localStorage.getItem(STORAGE_KEYS.drivers); } catch (_) {}
+    if (raw === null) {
+        const phoneBook = typeof getEmployeePhoneBook === 'function' ? getEmployeePhoneBook() : {};
+        const seededNames = ['Kumar', 'Thanda Padi'];
+        const knownMap = new Map();
+        const addName = (nm) => {
+            const clean = String(nm || '').trim();
+            if (!clean || clean.toLowerCase() === 'saravanan') return;
+            const k = clean.toLowerCase();
+            if (!knownMap.has(k)) knownMap.set(k, clean);
+        };
+        seededNames.forEach(addName);
+        if (typeof getDriverSalaries === 'function') getDriverSalaries().forEach(s => addName(s.driverName));
+        if (typeof getFuelLogs === 'function') getFuelLogs().forEach(f => {
+            if (f.driver && f.driver.trim().toLowerCase() !== 'owner' && f.driver.trim().toLowerCase() !== 'other') addName(f.driver);
+        });
+        const initialItems = Array.from(knownMap.values()).map((name, idx) => {
+            const pb = phoneBook[name.toLowerCase().replace(/\s+/g, ' ')];
+            return {
+                id: 'drv-' + (idx + 1),
+                name,
+                phone: pb ? pb.phone : '',
+                role: 'Fleet Driver',
+                vehicleId: '',
+                license: '',
+                status: 'active',
+                updatedAt: new Date().toISOString()
+            };
+        });
+        const state = { items: initialItems, deletedNames: [], updatedAt: new Date().toISOString() };
+        setStore(STORAGE_KEYS.drivers, state);
+        return state;
+    }
+    const stored = getStore(STORAGE_KEYS.drivers);
+    if (Array.isArray(stored)) {
+        return { items: stored, deletedNames: [], updatedAt: new Date().toISOString() };
+    }
+    if (stored && typeof stored === 'object') {
+        return {
+            items: Array.isArray(stored.items) ? stored.items : [],
+            deletedNames: Array.isArray(stored.deletedNames) ? stored.deletedNames : [],
+            updatedAt: stored.updatedAt || ''
+        };
+    }
+    return { items: [], deletedNames: [], updatedAt: '' };
+}
+
+function getManagedDrivers() {
+    return getManagedDriverState().items;
+}
+window.getManagedDrivers = getManagedDrivers;
+
+function getActiveManagedDrivers() {
+    return getManagedDrivers().filter(d => (d.status || 'active') === 'active');
+}
+
+function saveManagedDriverState(state, syncCloud = true) {
+    const nextState = {
+        items: Array.isArray(state.items) ? state.items : [],
+        deletedNames: Array.isArray(state.deletedNames) ? state.deletedNames : [],
+        updatedAt: new Date().toISOString()
+    };
+    setStore(STORAGE_KEYS.drivers, nextState);
+    if (typeof saveEmployeePhone === 'function') {
+        nextState.items.forEach(d => {
+            if (d && d.name && d.phone) saveEmployeePhone(d.name, d.phone);
+        });
+    }
+    if (syncCloud && typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected) {
+        syncSalaryWhatsAppSettingsToSupabase();
+    }
+}
+
+// Helper: Known drivers from Admin Directory + historical records
 function getKnownDrivers() {
-    const known = new Set(['Kumar', 'Thanda Padi']);
-    getDriverSalaries().forEach(s => { 
-        if (s.driverName && s.driverName.trim() && s.driverName.trim().toLowerCase() !== 'saravanan') {
-            known.add(s.driverName.trim()); 
-        } 
-    });
-    getFuelLogs().forEach(f => { 
-        if (f.driver && f.driver.trim() && f.driver.trim().toLowerCase() !== 'saravanan') {
-            known.add(f.driver.trim()); 
-        } 
-    });
-    getBills().forEach(b => { 
-        if (b.driverName && b.driverName.trim() && b.driverName.trim().toLowerCase() !== 'saravanan') {
-            known.add(b.driverName.trim()); 
-        } 
+    const state = getManagedDriverState();
+    const deletedSet = new Set(state.deletedNames.map(x => String(x).toLowerCase()));
+    const known = new Set();
+    state.items.forEach(d => { if (d && d.name) known.add(d.name.trim()); });
+    getDriverSalaries().forEach(s => {
+        const clean = (s.driverName || '').trim();
+        if (clean && clean.toLowerCase() !== 'saravanan' && !deletedSet.has(clean.toLowerCase())) known.add(clean);
     });
     return Array.from(known).sort();
 }
 window.getKnownDrivers = getKnownDrivers;
 
+function populateDriverDropdowns() {
+    const drivers = getActiveManagedDrivers();
+
+    // 1. Update Fuel Log modal Driver select
+    const fuelDriverSel = document.getElementById('fuelDriver');
+    if (fuelDriverSel) {
+        const prev = fuelDriverSel.value;
+        const opts = ['<option value="">Select Driver</option>'];
+        const seenUpper = new Set();
+        drivers.forEach(d => {
+            const up = d.name.trim().toUpperCase();
+            if (!seenUpper.has(up)) {
+                seenUpper.add(up);
+                opts.push(`<option value="${escapeWaHtml(up)}">${escapeWaHtml(d.name)}</option>`);
+            }
+        });
+        if (!seenUpper.has('OWNER')) opts.push('<option value="OWNER">OWNER</option>');
+        opts.push('<option value="OTHER">Other Driver (Type Below)...</option>');
+        fuelDriverSel.innerHTML = opts.join('');
+        if (prev) fuelDriverSel.value = prev;
+    }
+
+    // 2. Update Billing Quick Driver Box
+    renderQuickDriverChips();
+
+    // 3. Update Driver Salary Modal checkboxes
+    renderModalDriverCards();
+
+    // 4. Update Driver suggestions datalist
+    if (typeof populateDriverSuggestions === 'function') populateDriverSuggestions();
+}
+window.populateDriverDropdowns = populateDriverDropdowns;
+
+function renderQuickDriverChips() {
+    const wrap = document.getElementById('dsqDriversContainer');
+    if (!wrap) return;
+    const drivers = getActiveManagedDrivers();
+    const avatarClasses = ['avatar-kumar', 'avatar-thandapadi'];
+    const chipsHtml = drivers.slice(0, 6).map((d, idx) => {
+        const initial = escapeWaHtml((d.name || 'D').trim().charAt(0).toUpperCase());
+        const jsName = escapeWaHtml(d.name).replace(/'/g, '&#39;');
+        const avClass = avatarClasses[idx % avatarClasses.length];
+        return `
+            <button type="button" class="btn-dsq-driver" onclick="openDriverSalaryModalWith('${jsName}')">
+                <span class="dsq-chk-pill"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><polyline points="20 6 9 17 4 12"/></svg></span>
+                <span class="dsq-avatar ${avClass}">${initial}</span>
+                <span class="dsq-name">${escapeWaHtml(d.name)}</span>
+            </button>`;
+    }).join('');
+    wrap.innerHTML = chipsHtml + `
+        <button type="button" class="btn-dsq-add" onclick="openDriverSalaryModal()">
+            <span>Other / Custom</span>
+        </button>`;
+}
+
+function renderModalDriverCards() {
+    const grid = document.getElementById('dsPrimaryDriversGrid');
+    if (!grid) return;
+    const drivers = getActiveManagedDrivers();
+    const hintLabel = document.getElementById('dsLabelDriverNames');
+    if (hintLabel) {
+        hintLabel.textContent = drivers.length ? drivers.slice(0, 4).map(d => d.name).join(' • ') : 'Enter driver name below';
+    }
+    if (!drivers.length) {
+        grid.innerHTML = '<div style="font-size:12px;color:var(--text-muted);padding:4px 0;">No saved drivers yet — add drivers in Admin Settings or type name below.</div>';
+        return;
+    }
+    const avatarClasses = ['avatar-kumar', 'avatar-thandapadi'];
+    grid.innerHTML = drivers.map((d, idx) => {
+        const cleanName = d.name || '';
+        const jsName = escapeWaHtml(cleanName).replace(/'/g, '&#39;');
+        const initial = escapeWaHtml(cleanName.charAt(0).toUpperCase() || 'D');
+        const avClass = avatarClasses[idx % avatarClasses.length];
+        const phoneSub = d.phone || getEmployeePhoneForName(cleanName);
+        return `
+            <div class="driver-checkbox-card" data-driver-name="${escapeWaHtml(cleanName)}" onclick="onDriverCardClick('${jsName}', event)">
+                <div class="driver-card-checkbox-box">
+                    <input type="checkbox" class="driver-select-chk-input" onclick="event.stopPropagation()" onchange="onDriverCheckboxToggle('${jsName}', this.checked)">
+                    <span class="custom-driver-chk-ui">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3.5">
+                            <polyline points="20 6 9 17 4 12"/>
+                        </svg>
+                    </span>
+                </div>
+                <div class="driver-card-avatar ${avClass}">${initial}</div>
+                <div class="driver-card-info">
+                    <span class="driver-card-name">${escapeWaHtml(cleanName)}</span>
+                    <span class="driver-card-role">${phoneSub ? escapeWaHtml(phoneSub) : escapeWaHtml(d.role || 'Fleet Driver')}</span>
+                </div>
+            </div>`;
+    }).join('');
+}
+
+function renderAdminSettings() {
+    const vehicles = getVehicles();
+    const drivers = getManagedDrivers();
+    const bills = getBills();
+    const fuel = getFuelLogs();
+    const salaries = getDriverSalaries();
+
+    const vCountEl = document.getElementById('adminTotalVehiclesCount');
+    const dCountEl = document.getElementById('adminTotalDriversCount');
+    const waModeEl = document.getElementById('adminWaModeStatus');
+    const cloudEl = document.getElementById('adminCloudStatus');
+
+    if (vCountEl) vCountEl.textContent = vehicles.length;
+    if (dCountEl) dCountEl.textContent = drivers.filter(d => (d.status || 'active') === 'active').length;
+    if (waModeEl) waModeEl.textContent = getWhatsAppModeDisplayName(getWhatsAppConfig().provider);
+    if (cloudEl) {
+        cloudEl.textContent = (typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected)
+            ? (hasRelationalTables ? 'Supabase Active' : 'SQL Setup Needed')
+            : 'Offline / Local';
+    }
+
+    const vListEl = document.getElementById('adminVehiclesList');
+    if (vListEl) {
+        if (!vehicles.length) {
+            vListEl.innerHTML = '<div class="empty-state" style="padding:24px 12px;"><p>No vehicles added yet. Click <strong>Add Vehicle</strong> above.</p></div>';
+        } else {
+            vListEl.innerHTML = vehicles.map(v => {
+                const tripCount = bills.filter(b => isItemForVehicle(b.vehicleId, v)).length;
+                const fuelCount = fuel.filter(f => isItemForVehicle(f.vehicleId, v)).length;
+                const st = (v.status || 'active').toLowerCase();
+                const bg = v.color || '#E85D04';
+                const safeId = escapeWaHtml(v.id);
+                return `
+                <div class="admin-entity-row">
+                    <div class="admin-entity-main">
+                        <div class="admin-entity-badge" style="background:${escapeWaHtml(bg)};">${escapeWaHtml((v.name || 'V').charAt(0).toUpperCase())}</div>
+                        <div class="admin-entity-info">
+                            <div class="admin-entity-title">
+                                <span>${escapeWaHtml(v.name)}</span>
+                                <span class="plate-hsrp sm"><span class="ind-tag">IND</span>${escapeWaHtml(v.number)}</span>
+                                <span class="admin-status-tag ${st}">${escapeWaHtml(st)}</span>
+                            </div>
+                            <div class="admin-entity-meta">
+                                <span>${escapeWaHtml(v.type || v.name)}</span>
+                                <span>•</span>
+                                <span>${tripCount} trips • ${fuelCount} fuel logs</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="admin-entity-actions">
+                        <button type="button" class="admin-btn-xs" onclick="openAdminVehicleModal('${safeId}')">Edit</button>
+                        <button type="button" class="admin-btn-xs danger" onclick="deleteAdminVehicleById('${safeId}')">Delete</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+    }
+
+    const dListEl = document.getElementById('adminDriversList');
+    if (dListEl) {
+        if (!drivers.length) {
+            dListEl.innerHTML = '<div class="empty-state" style="padding:24px 12px;"><p>No drivers added yet. Click <strong>Add Driver</strong> above.</p></div>';
+        } else {
+            dListEl.innerHTML = drivers.map(d => {
+                const phone = d.phone || getEmployeePhoneForName(d.name);
+                const salCount = salaries.filter(s => normalizeDriverKey(s.driverName) === normalizeDriverKey(d.name)).length;
+                const vObj = d.vehicleId ? getVehicleById(d.vehicleId) : null;
+                const st = (d.status || 'active').toLowerCase();
+                const safeId = escapeWaHtml(d.id);
+                const jsName = escapeWaHtml(d.name).replace(/'/g, '&#39;');
+                return `
+                <div class="admin-entity-row">
+                    <div class="admin-entity-main">
+                        <div class="admin-entity-badge" style="background:#0F172A;">${escapeWaHtml((d.name || 'D').charAt(0).toUpperCase())}</div>
+                        <div class="admin-entity-info">
+                            <div class="admin-entity-title">
+                                <span>${escapeWaHtml(d.name)}</span>
+                                <span class="admin-status-tag ${st}">${escapeWaHtml(st)}</span>
+                            </div>
+                            <div class="admin-entity-meta">
+                                <span>${escapeWaHtml(d.role || 'Fleet Driver')}</span>
+                                ${phone ? `<span class="salary-phone-chip">📞 ${escapeWaHtml(phone)}</span>` : '<span class="salary-phone-missing">No phone number</span>'}
+                                ${vObj ? `<span>• ${escapeWaHtml(vObj.number)}</span>` : ''}
+                                <span>• ${salCount} payouts</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="admin-entity-actions">
+                        <button type="button" class="admin-btn-xs wa" onclick="openDriverSalaryModal('', '${jsName}')" title="Add salary & send WhatsApp alert">Salary</button>
+                        <button type="button" class="admin-btn-xs" onclick="openAdminDriverModal('${safeId}')">Edit</button>
+                        <button type="button" class="admin-btn-xs danger" onclick="deleteAdminDriverById('${safeId}')">Delete</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+    }
+}
+window.renderAdminSettings = renderAdminSettings;
+
+function mapVehicleToSupabase(v) {
+    const uid = isValidUUID(v.id) ? v.id : (isValidUUID(v.uuid) ? v.uuid : generateUUID());
+    return {
+        id: uid,
+        name: String(v.name || '').trim(),
+        number: normalizePlateNumber(v.number),
+        type: String(v.type || v.name || '').trim(),
+        color: v.color || '#E85D04',
+        status: v.status || 'active',
+        updated_at: new Date().toISOString()
+    };
+}
+
+async function uploadVehicleToSupabase(v) {
+    if (!isSupabaseConnected || !hasRelationalTables) return;
+    try {
+        const row = mapVehicleToSupabase(v);
+        const { error } = await supabaseUpsertTable('vehicles', [row], 'number');
+        if (error) console.warn('Supabase vehicle upsert warning:', error);
+    } catch (e) {
+        console.warn('uploadVehicleToSupabase notice:', e);
+    }
+}
+
+async function deleteVehicleFromSupabase(v) {
+    if (!isSupabaseConnected || !hasRelationalTables || !v) return;
+    const { url, key } = getSupabaseActiveCredentials();
+    const uid = isValidUUID(v.id) ? v.id : (isValidUUID(v.uuid) ? v.uuid : null);
+    try {
+        if (uid) {
+            await supabaseDeleteById('vehicles', uid);
+        } else if (v.number) {
+            await fetch(`${url}/rest/v1/vehicles?number=eq.${encodeURIComponent(normalizePlateNumber(v.number))}`, {
+                method: 'DELETE',
+                headers: { 'apikey': key, 'Authorization': `Bearer ${key}` }
+            });
+        }
+    } catch (e) {
+        console.warn('deleteVehicleFromSupabase notice:', e);
+    }
+}
+
+function openAdminVehicleModal(vehicleId) {
+    const modal = document.getElementById('adminVehicleModal');
+    if (!modal) return;
+    const vehicles = getVehicles();
+    const existing = vehicleId ? vehicles.find(v => String(v.id) === String(vehicleId)) : null;
+
+    document.getElementById('adminVehicleModalTitle').textContent = existing ? 'Edit Fleet Vehicle' : 'Add Fleet Vehicle';
+    document.getElementById('avId').value = existing ? existing.id : '';
+    document.getElementById('avName').value = existing ? (existing.name || '') : '';
+    document.getElementById('avNumber').value = existing ? (existing.number || '') : '';
+    document.getElementById('avType').value = existing ? (existing.type || 'TATA ACE') : 'TATA ACE';
+    document.getElementById('avStatus').value = existing ? (existing.status || 'active') : 'active';
+    document.getElementById('avColor').value = existing ? (existing.color || '#E85D04') : '#E85D04';
+
+    modal.classList.add('show');
+}
+window.openAdminVehicleModal = openAdminVehicleModal;
+
+function closeAdminVehicleModal() {
+    const modal = document.getElementById('adminVehicleModal');
+    if (modal) modal.classList.remove('show');
+}
+window.closeAdminVehicleModal = closeAdminVehicleModal;
+
+async function saveAdminVehicle(event) {
+    event.preventDefault();
+    const id = document.getElementById('avId').value.trim();
+    const name = document.getElementById('avName').value.trim().toUpperCase();
+    const number = normalizePlateNumber(document.getElementById('avNumber').value);
+    const type = document.getElementById('avType').value || name;
+    const status = document.getElementById('avStatus').value || 'active';
+    const color = document.getElementById('avColor').value || '#E85D04';
+
+    if (!name || !number) {
+        showToast('Please enter vehicle model and registration number', 'error');
+        return;
+    }
+
+    const vehicles = getVehicles();
+    const dup = vehicles.find(v => normalizePlateNumber(v.number) === number && String(v.id) !== String(id));
+    if (dup) {
+        showToast(`Vehicle ${number} already exists in your fleet`, 'error');
+        return;
+    }
+
+    let savedRecord;
+    if (id) {
+        const idx = vehicles.findIndex(v => String(v.id) === String(id));
+        if (idx !== -1) {
+            const uid = isValidUUID(vehicles[idx].uuid) ? vehicles[idx].uuid : (isValidUUID(vehicles[idx].id) ? vehicles[idx].id : generateUUID());
+            savedRecord = { ...vehicles[idx], uuid: uid, name, number, type, status, color, updatedAt: new Date().toISOString() };
+            vehicles[idx] = savedRecord;
+        }
+    }
+    if (!savedRecord) {
+        const newUuid = generateUUID();
+        savedRecord = { id: newUuid, uuid: newUuid, name, number, type, status, color, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+        vehicles.push(savedRecord);
+    }
+
+    unmarkDeletedVehicle(savedRecord);
+    saveVehicles(vehicles);
+    populateVehicleDropdowns();
+    if (typeof populateReportVehicleFilter === 'function') populateReportVehicleFilter();
+    updateDashboardFleetStrip(vehicles);
+    markOffscreenPagesDirty(currentPage);
+    if (currentPage === 'vehicles') renderVehicles();
+    if (currentPage === 'admin') renderAdminSettings();
+    renderDashboard();
+
+    closeAdminVehicleModal();
+    showToast(`${id ? 'Updated' : 'Added'} vehicle ${name} (${number})!`, 'success');
+
+    if (typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected) {
+        await uploadVehicleToSupabase(savedRecord);
+        await syncSalaryWhatsAppSettingsToSupabase();
+    }
+}
+window.saveAdminVehicle = saveAdminVehicle;
+
+async function deleteAdminVehicleById(vehicleId) {
+    const vehicles = getVehicles();
+    const target = vehicles.find(v => String(v.id) === String(vehicleId));
+    if (!target) return;
+
+    const proceed = confirm(`Delete vehicle ${target.name} (${target.number}) from fleet?\n\nExisting historical bills, fuel logs and reports will be kept intact.`);
+    if (!proceed) return;
+
+    recordDeletedVehicle(target);
+    const updated = vehicles.filter(v => String(v.id) !== String(vehicleId));
+    saveVehicles(updated);
+
+    populateVehicleDropdowns();
+    if (typeof populateReportVehicleFilter === 'function') populateReportVehicleFilter();
+    updateDashboardFleetStrip(updated);
+    markOffscreenPagesDirty(currentPage);
+    if (currentPage === 'vehicles') renderVehicles();
+    if (currentPage === 'admin') renderAdminSettings();
+    renderDashboard();
+
+    showToast(`Deleted vehicle ${target.name} (${target.number})`, 'info');
+
+    if (typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected) {
+        await deleteVehicleFromSupabase(target);
+        await syncSalaryWhatsAppSettingsToSupabase();
+    }
+}
+window.deleteAdminVehicleById = deleteAdminVehicleById;
+
+function openAdminDriverModal(driverId) {
+    const modal = document.getElementById('adminDriverModal');
+    if (!modal) return;
+    populateVehicleDropdowns();
+    const drivers = getManagedDrivers();
+    const existing = driverId ? drivers.find(d => String(d.id) === String(driverId)) : null;
+
+    document.getElementById('adminDriverModalTitle').textContent = existing ? 'Edit Driver / Staff' : 'Add Driver / Staff';
+    document.getElementById('adId').value = existing ? existing.id : '';
+    document.getElementById('adName').value = existing ? (existing.name || '') : '';
+    document.getElementById('adPhone').value = existing ? (existing.phone || getEmployeePhoneForName(existing.name) || '') : '';
+    document.getElementById('adRole').value = existing ? (existing.role || 'Fleet Driver') : 'Fleet Driver';
+    document.getElementById('adVehicleId').value = existing ? (existing.vehicleId || '') : '';
+    document.getElementById('adLicense').value = existing ? (existing.license || '') : '';
+    document.getElementById('adStatus').value = existing ? (existing.status || 'active') : 'active';
+
+    modal.classList.add('show');
+}
+window.openAdminDriverModal = openAdminDriverModal;
+
+function closeAdminDriverModal() {
+    const modal = document.getElementById('adminDriverModal');
+    if (modal) modal.classList.remove('show');
+}
+window.closeAdminDriverModal = closeAdminDriverModal;
+
+function saveAdminDriver(event) {
+    event.preventDefault();
+    const id = document.getElementById('adId').value.trim();
+    const name = document.getElementById('adName').value.trim();
+    const rawPhone = document.getElementById('adPhone').value.trim();
+    const role = document.getElementById('adRole').value || 'Fleet Driver';
+    const vehicleId = document.getElementById('adVehicleId').value || '';
+    const license = document.getElementById('adLicense').value.trim().toUpperCase();
+    const status = document.getElementById('adStatus').value || 'active';
+
+    if (!name) {
+        showToast('Please enter driver or staff name', 'error');
+        return;
+    }
+
+    let formattedPhone = '';
+    if (rawPhone) {
+        const digits = normalizeWhatsAppDigits(rawPhone);
+        if (!digits) {
+            showToast('Please enter a valid 10-digit WhatsApp/mobile number', 'error');
+            document.getElementById('adPhone')?.focus();
+            return;
+        }
+        formattedPhone = formatDisplayPhone(rawPhone);
+    }
+
+    const state = getManagedDriverState();
+    const dup = state.items.find(d => normalizeDriverKey(d.name) === normalizeDriverKey(name) && String(d.id) !== String(id));
+    if (dup) {
+        showToast(`Driver "${name}" is already in your directory`, 'error');
+        return;
+    }
+
+    let savedRecord;
+    if (id) {
+        const idx = state.items.findIndex(d => String(d.id) === String(id));
+        if (idx !== -1) {
+            savedRecord = { ...state.items[idx], name, phone: formattedPhone, role, vehicleId, license, status, updatedAt: new Date().toISOString() };
+            state.items[idx] = savedRecord;
+        }
+    }
+    if (!savedRecord) {
+        savedRecord = { id: generateUUID(), name, phone: formattedPhone, role, vehicleId, license, status, updatedAt: new Date().toISOString() };
+        state.items.push(savedRecord);
+    }
+
+    state.deletedNames = state.deletedNames.filter(dn => normalizeDriverKey(dn) !== normalizeDriverKey(name));
+    saveManagedDriverState(state, true);
+    populateDriverDropdowns();
+    markOffscreenPagesDirty(currentPage);
+    if (currentPage === 'admin') renderAdminSettings();
+
+    closeAdminDriverModal();
+    showToast(`${id ? 'Updated' : 'Added'} driver ${name}${formattedPhone ? ' (' + formattedPhone + ')' : ''}!`, 'success');
+}
+window.saveAdminDriver = saveAdminDriver;
+
+function deleteAdminDriverById(driverId) {
+    const state = getManagedDriverState();
+    const target = state.items.find(d => String(d.id) === String(driverId));
+    if (!target) return;
+
+    const proceed = confirm(`Remove driver "${target.name}" from active directory?\n\nPast salary records and trips will stay safe.`);
+    if (!proceed) return;
+
+    state.items = state.items.filter(d => String(d.id) !== String(driverId));
+    const lowName = normalizeDriverKey(target.name);
+    if (lowName && !state.deletedNames.includes(lowName)) state.deletedNames.push(lowName);
+
+    saveManagedDriverState(state, true);
+    populateDriverDropdowns();
+    markOffscreenPagesDirty(currentPage);
+    if (currentPage === 'admin') renderAdminSettings();
+
+    showToast(`Removed driver ${target.name}`, 'info');
+}
+window.deleteAdminDriverById = deleteAdminDriverById;
+
 // Driver Salary Modal Controls
+// ===== EMPLOYEE PHONE BOOK & WHATSAPP AUTO-NOTIFICATION ENGINE =====
+const DEFAULT_WHATSAPP_CONFIG = {
+    provider: 'wa_link', // 'wa_link' | 'webhook' | 'meta' | 'server'
+    countryCode: '91',
+    metaPhoneId: '',
+    metaToken: '',
+    metaTemplate: '',
+    metaLang: 'en',
+    webhookUrl: '',
+    webhookSecret: '',
+    serverUrl: ''
+};
+
+function escapeWaHtml(str) {
+    return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function normalizeDriverKey(name) {
+    return String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function normalizeWhatsAppDigits(rawPhone, countryCode = '91') {
+    const cleaned = String(rawPhone || '').replace(/\D/g, '').replace(/^0+/, '');
+    if (!cleaned || cleaned.length < 7) return '';
+    const cc = String(countryCode || '91').replace(/\D/g, '') || '91';
+    if (cleaned.length === 10) return `${cc}${cleaned}`;
+    return cleaned;
+}
+
+function formatDisplayPhone(rawPhone) {
+    const raw = String(rawPhone || '').trim();
+    if (!raw) return '';
+    const digits = raw.replace(/\D/g, '');
+    if (digits.length === 10) return `+91 ${digits}`;
+    if (digits.length === 12 && digits.startsWith('91')) return `+91 ${digits.slice(2)}`;
+    return raw;
+}
+
+function getEmployeePhoneBook() {
+    const book = getStore(STORAGE_KEYS.employeePhones);
+    return (book && typeof book === 'object' && !Array.isArray(book)) ? book : {};
+}
+
+function saveEmployeePhone(driverName, phone) {
+    const key = normalizeDriverKey(driverName);
+    const cleanPhone = String(phone || '').trim();
+    if (!key || !cleanPhone) return;
+    const book = getEmployeePhoneBook();
+    const formatted = formatDisplayPhone(cleanPhone);
+    const prev = book[key];
+    if (prev && prev.phone === formatted && prev.name === driverName.trim()) return;
+    book[key] = {
+        name: String(driverName || '').trim(),
+        phone: formatted,
+        updatedAt: new Date().toISOString()
+    };
+    setStore(STORAGE_KEYS.employeePhones, book);
+}
+
+function getEmployeePhoneForName(driverName) {
+    const key = normalizeDriverKey(driverName);
+    if (!key) return '';
+    const book = getEmployeePhoneBook();
+    if (book[key] && book[key].phone) return book[key].phone;
+    const salaries = typeof getDriverSalaries === 'function' ? getDriverSalaries() : [];
+    const matched = salaries.find(s => normalizeDriverKey(s.driverName) === key && s.driverPhone);
+    return matched ? matched.driverPhone : '';
+}
+
+function getSalaryMetaMap() {
+    const meta = getStore(STORAGE_KEYS.salaryMeta);
+    return (meta && typeof meta === 'object' && !Array.isArray(meta)) ? meta : {};
+}
+
+function saveSalaryWhatsAppMeta(salaryId, patch) {
+    if (!salaryId) return;
+    const meta = getSalaryMetaMap();
+    meta[String(salaryId)] = {
+        ...(meta[String(salaryId)] || {}),
+        ...patch,
+        updatedAt: new Date().toISOString()
+    };
+    setStore(STORAGE_KEYS.salaryMeta, meta);
+}
+
+function enrichSalaryWithPhoneMeta(salary) {
+    if (!salary) return salary;
+    const meta = getSalaryMetaMap()[String(salary.id)] || {};
+    const bookPhone = getEmployeePhoneForName(salary.driverName);
+    const driverPhone = salary.driverPhone || meta.driverPhone || bookPhone || '';
+    const whatsappSent = Boolean(salary.whatsappSent || meta.whatsappSent);
+    const whatsappSentAt = salary.whatsappSentAt || meta.whatsappSentAt || '';
+    const whatsappProvider = salary.whatsappProvider || meta.whatsappProvider || '';
+    return {
+        ...salary,
+        driverPhone,
+        whatsappSent,
+        whatsappSentAt,
+        whatsappProvider
+    };
+}
+
+function getWhatsAppConfig() {
+    const saved = getStore(STORAGE_KEYS.whatsappConfig);
+    return {
+        ...DEFAULT_WHATSAPP_CONFIG,
+        ...(saved && typeof saved === 'object' ? saved : {})
+    };
+}
+
+function getSafeWhatsAppConfigForCloud(cfg = getWhatsAppConfig()) {
+    return {
+        provider: cfg.provider || 'wa_link',
+        countryCode: cfg.countryCode || '91',
+        metaPhoneId: cfg.metaPhoneId || '',
+        metaTemplate: cfg.metaTemplate || '',
+        metaLang: cfg.metaLang || 'en',
+        webhookUrl: cfg.webhookUrl || '',
+        serverUrl: cfg.serverUrl || '',
+        updatedAt: new Date().toISOString()
+    };
+}
+
+function saveWhatsAppConfig(partialCfg, syncToCloud = true) {
+    const next = { ...getWhatsAppConfig(), ...partialCfg };
+    setStore(STORAGE_KEYS.whatsappConfig, next);
+    if (syncToCloud && typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected) {
+        syncSalaryWhatsAppSettingsToSupabase();
+    }
+    return next;
+}
+
+function buildSalaryWhatsAppMessage(salary) {
+    const name = (salary.driverName || 'Employee').trim();
+    const amtNum = parseFloat(salary.amount) || 0;
+    const amtFormatted = amtNum.toLocaleString('en-IN');
+    const statusLabel = (salary.status || 'paid').toUpperCase() === 'UNPAID' ? 'Pending / Unpaid' : 'Paid';
+    const dateText = salary.date ? formatDate(salary.date) : new Date().toLocaleDateString('en-IN');
+    const v = salary.vehicleId ? getVehicleById(salary.vehicleId) : null;
+    const vehicleLabel = v ? getVehicleDisplay(v) : (salary.vehicleLabel || '');
+
+    const lines = [
+        `Hello *${name}*,`,
+        ``,
+        `Your salary has been added in *Sri Moorthy Transport*.`,
+        ``,
+        `Amount: Rs.${amtFormatted}`,
+        `Status: ${statusLabel}`,
+        `Date: ${dateText}`
+    ];
+    if (vehicleLabel) lines.push(`Vehicle: ${vehicleLabel}`);
+    if (salary.notes && String(salary.notes).trim()) lines.push(`Note: ${String(salary.notes).trim()}`);
+    lines.push(``);
+    lines.push(`Thank you!`, `- Sri Moorthy Transport`);
+    return lines.join('\n');
+}
+
+function buildSalaryWhatsAppUrl(salary, countryCode) {
+    const cfg = getWhatsAppConfig();
+    const digits = normalizeWhatsAppDigits(salary.driverPhone, countryCode || cfg.countryCode);
+    if (!digits) return { digits: '', waUrl: '', message: '' };
+    const message = buildSalaryWhatsAppMessage(salary);
+    const waUrl = `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+    return { digits, waUrl, message };
+}
+
+function copyWhatsAppMessageText(encodedMsg) {
+    const text = decodeURIComponent(encodedMsg || '');
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+            showToast('WhatsApp message copied to clipboard', 'success');
+        }).catch(() => fallbackCopyText(text));
+    } else {
+        fallbackCopyText(text);
+    }
+}
+window.copyWhatsAppMessageText = copyWhatsAppMessageText;
+
+function fallbackCopyText(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); showToast('Message copied to clipboard', 'success'); } catch (_) {}
+    ta.remove();
+}
+
+function getWhatsAppModeDisplayName(provider) {
+    const map = {
+        wa_link: 'Instant WhatsApp',
+        webhook: 'Webhook API',
+        meta: 'Meta Cloud API',
+        server: 'Backend API'
+    };
+    return map[provider] || 'Instant WhatsApp';
+}
+
+function updateDsSubmitButtonLabel() {
+    const submitBtn = document.getElementById('dsSubmitBtn');
+    const autoSendEl = document.getElementById('dsAutoSendWhatsApp');
+    const phoneEl = document.getElementById('dsDriverPhone');
+    const badgeEl = document.getElementById('dsWaModeBadge');
+    const subtextEl = document.getElementById('dsWaSubtext');
+    const cfg = getWhatsAppConfig();
+
+    if (badgeEl) badgeEl.textContent = getWhatsAppModeDisplayName(cfg.provider);
+
+    const hasValidPhone = Boolean(phoneEl && normalizeWhatsAppDigits(phoneEl.value, cfg.countryCode));
+    const autoEnabled = autoSendEl ? autoSendEl.checked : true;
+
+    if (subtextEl) {
+        if (!hasValidPhone) {
+            subtextEl.textContent = 'Enter employee phone number above to auto-send WhatsApp alert';
+        } else if (cfg.provider === 'wa_link') {
+            subtextEl.textContent = 'Opens WhatsApp ready to send immediately after Save';
+        } else {
+            subtextEl.textContent = `Sends automatically via ${getWhatsAppModeDisplayName(cfg.provider)} on Save`;
+        }
+    }
+
+    if (submitBtn) {
+        submitBtn.textContent = (autoEnabled && hasValidPhone)
+            ? '💬 Save & Send WhatsApp'
+            : 'Save Driver Salary';
+    }
+}
+window.updateDsSubmitButtonLabel = updateDsSubmitButtonLabel;
+
+function syncPhoneInputForDriverName(driverName, forceOverwrite = false) {
+    const phoneEl = document.getElementById('dsDriverPhone');
+    const hintEl = document.getElementById('dsPhoneSavedHint');
+    if (!phoneEl) return;
+    const savedPhone = getEmployeePhoneForName(driverName);
+    const prevAutoDriver = phoneEl.dataset.autoDriver || '';
+    const currKey = normalizeDriverKey(driverName);
+
+    if (forceOverwrite || !phoneEl.value.trim() || (prevAutoDriver && prevAutoDriver !== currKey)) {
+        phoneEl.value = savedPhone || '';
+        phoneEl.dataset.autoDriver = savedPhone ? currKey : '';
+    }
+    if (hintEl) {
+        if (savedPhone) {
+            hintEl.textContent = `📞 Saved: ${savedPhone}`;
+            hintEl.classList.add('is-saved');
+        } else {
+            hintEl.textContent = 'Auto-saved per employee';
+            hintEl.classList.remove('is-saved');
+        }
+    }
+    updateDsSubmitButtonLabel();
+}
+
+function onDsDriverPhoneInput(val) {
+    const phoneEl = document.getElementById('dsDriverPhone');
+    const hintEl = document.getElementById('dsPhoneSavedHint');
+    if (phoneEl) delete phoneEl.dataset.autoDriver;
+    const digits = normalizeWhatsAppDigits(val);
+    if (hintEl) {
+        if (!String(val || '').trim()) {
+            hintEl.textContent = 'Auto-saved per employee';
+            hintEl.classList.remove('is-saved');
+        } else if (digits) {
+            hintEl.textContent = `WhatsApp ready (+${digits})`;
+            hintEl.classList.add('is-saved');
+        } else {
+            hintEl.textContent = 'Enter at least 10 digits';
+            hintEl.classList.remove('is-saved');
+        }
+    }
+    updateDsSubmitButtonLabel();
+}
+window.onDsDriverPhoneInput = onDsDriverPhoneInput;
+
+function populateDriverSuggestions() {
+    const listEl = document.getElementById('dsDriverSuggestions');
+    if (!listEl) return;
+    const names = new Set(['Kumar', 'Thanda Padi', 'Sabari']);
+    const book = getEmployeePhoneBook();
+    Object.values(book).forEach(entry => {
+        if (entry && entry.name) names.add(entry.name);
+    });
+    if (typeof getDriverSalaries === 'function') {
+        getDriverSalaries().forEach(s => {
+            if (s && s.driverName) names.add(s.driverName.trim());
+        });
+    }
+    listEl.innerHTML = Array.from(names)
+        .filter(Boolean)
+        .sort()
+        .map(name => {
+            const p = getEmployeePhoneForName(name);
+            return `<option value="${escapeWaHtml(name)}">${p ? escapeWaHtml(p) : ''}</option>`;
+        }).join('');
+}
+
+function showWhatsAppActionToast(record, waUrl, message, prefixText) {
+    const encodedMsg = encodeURIComponent(message || '');
+    const safeUrl = escapeWaHtml(waUrl);
+    const safePhone = escapeWaHtml(record.driverPhone || '');
+    const safeName = escapeWaHtml(record.driverName || 'Employee');
+    const actionsHtml = `
+        <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="toast-wa-btn">Open WhatsApp</a>
+        <button type="button" class="toast-copy-btn" onclick="copyWhatsAppMessageText('${encodedMsg}')">Copy Msg</button>
+    `;
+    showToast(`${prefixText || 'WhatsApp salary alert ready for'} <strong>${safeName}</strong> (${safePhone})`, 'success', 9000, actionsHtml);
+}
+
+function markSalaryWhatsAppDelivered(record, providerName) {
+    const nowIso = new Date().toISOString();
+    record.whatsappSent = true;
+    record.whatsappSentAt = nowIso;
+    record.whatsappProvider = providerName || 'wa_link';
+    saveSalaryWhatsAppMeta(record.id, {
+        driverPhone: record.driverPhone || '',
+        whatsappSent: true,
+        whatsappSentAt: nowIso,
+        whatsappProvider: record.whatsappProvider
+    });
+    const list = getDriverSalaries();
+    const idx = list.findIndex(item => item.id === record.id);
+    if (idx !== -1) {
+        list[idx] = { ...list[idx], ...record };
+        saveDriverSalaries(list);
+    }
+    if (typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected) {
+        uploadDriverSalaryToSupabase(record);
+        syncSalaryWhatsAppSettingsToSupabase();
+    }
+    if (typeof filterBills === 'function') filterBills();
+    if (typeof renderReports === 'function') renderReports();
+}
+
+async function dispatchSalaryWhatsAppBackground(record, cfg = getWhatsAppConfig()) {
+    const { digits, waUrl, message } = buildSalaryWhatsAppUrl(record, cfg.countryCode);
+    if (!digits) return { sentViaApi: false, reason: 'invalid_phone' };
+
+    try {
+        if (cfg.provider === 'meta' && cfg.metaPhoneId && cfg.metaToken) {
+            const payload = cfg.metaTemplate
+                ? {
+                    messaging_product: 'whatsapp',
+                    to: digits,
+                    type: 'template',
+                    template: { name: cfg.metaTemplate, language: { code: cfg.metaLang || 'en' } }
+                }
+                : {
+                    messaging_product: 'whatsapp',
+                    to: digits,
+                    type: 'text',
+                    text: { preview_url: false, body: message }
+                };
+            const res = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(cfg.metaPhoneId)}/messages`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${cfg.metaToken}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok) {
+                markSalaryWhatsAppDelivered(record, 'meta');
+                showToast(`WhatsApp salary alert automatically sent to ${record.driverName} (${record.driverPhone})!`, 'success', 5000);
+                return { sentViaApi: true, provider: 'meta', data };
+            }
+            throw new Error(data?.error?.message || `Meta API HTTP ${res.status}`);
+        }
+
+        if (cfg.provider === 'webhook' && cfg.webhookUrl) {
+            const headers = { 'Content-Type': 'application/json' };
+            if (cfg.webhookSecret) {
+                headers['Authorization'] = cfg.webhookSecret.toLowerCase().startsWith('bearer ')
+                    ? cfg.webhookSecret
+                    : `Bearer ${cfg.webhookSecret}`;
+            }
+            const res = await fetch(cfg.webhookUrl, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                    event: 'salary_added',
+                    salaryId: record.id,
+                    driverName: record.driverName,
+                    driverPhone: digits,
+                    displayPhone: record.driverPhone,
+                    amount: record.amount,
+                    date: record.date,
+                    status: record.status,
+                    notes: record.notes || '',
+                    message
+                })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok) {
+                markSalaryWhatsAppDelivered(record, 'webhook');
+                showToast(`WhatsApp salary alert automatically sent to ${record.driverName} (${record.driverPhone})!`, 'success', 5000);
+                return { sentViaApi: true, provider: 'webhook', data };
+            }
+            throw new Error(data?.error || `Webhook HTTP ${res.status}`);
+        }
+
+        if (cfg.provider === 'server') {
+            const base = (cfg.serverUrl || '').trim().replace(/\/+$/, '');
+            const endpoint = base ? `${base}/api/whatsapp/send-salary` : '/api/whatsapp/send-salary';
+            const v = record.vehicleId ? getVehicleById(record.vehicleId) : null;
+            const res = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    salaryId: record.id,
+                    driverName: record.driverName,
+                    driverPhone: digits,
+                    amount: record.amount,
+                    date: record.date,
+                    status: record.status,
+                    vehicleLabel: v ? getVehicleDisplay(v) : '',
+                    notes: record.notes || '',
+                    message
+                })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.sentViaApi) {
+                markSalaryWhatsAppDelivered(record, data.provider || 'server');
+                showToast(`WhatsApp salary alert automatically sent to ${record.driverName} via ${data.provider}!`, 'success', 5000);
+                return { sentViaApi: true, provider: data.provider || 'server', data };
+            }
+            if (res.ok && data.waUrl) {
+                showWhatsAppActionToast(record, data.waUrl, message, 'Backend ready — tap to send WhatsApp for');
+                return { sentViaApi: false, waUrl: data.waUrl };
+            }
+            throw new Error(data?.error || `Server HTTP ${res.status}`);
+        }
+    } catch (err) {
+        console.warn('WhatsApp API background send fallback:', err);
+        showWhatsAppActionToast(record, waUrl, message, `API unavailable (${err.message}). Tap to send WhatsApp for`);
+        return { sentViaApi: false, error: err.message, waUrl };
+    }
+
+    showWhatsAppActionToast(record, waUrl, message, 'WhatsApp ready for');
+    return { sentViaApi: false, waUrl };
+}
+
+function sendSalaryWhatsAppById(salaryId, fallbackName) {
+    const salaries = getDriverSalaries();
+    const raw = salaries.find(s => String(s.id) === String(salaryId));
+    if (!raw) {
+        if (fallbackName) openDriverSalaryModal('', fallbackName);
+        return;
+    }
+    const record = enrichSalaryWithPhoneMeta(raw);
+    const cfg = getWhatsAppConfig();
+    const { digits, waUrl, message } = buildSalaryWhatsAppUrl(record, cfg.countryCode);
+
+    if (!digits) {
+        openDriverSalaryModal(record.id);
+        setTimeout(() => {
+            const p = document.getElementById('dsDriverPhone');
+            if (p) p.focus();
+        }, 120);
+        showToast(`Please add ${record.driverName}'s WhatsApp number to send notification`, 'info');
+        return;
+    }
+
+    if (cfg.provider === 'wa_link' || (cfg.provider === 'meta' && (!cfg.metaPhoneId || !cfg.metaToken)) || (cfg.provider === 'webhook' && !cfg.webhookUrl)) {
+        const win = window.open(waUrl, '_blank', 'noopener,noreferrer');
+        markSalaryWhatsAppDelivered(record, 'wa_link');
+        showWhatsAppActionToast(record, waUrl, message, win ? 'Opened WhatsApp for' : 'Tap to send WhatsApp to');
+    } else {
+        showToast(`Sending WhatsApp salary alert to ${record.driverName}...`, 'info', 2500);
+        dispatchSalaryWhatsAppBackground(record, cfg);
+    }
+}
+window.sendSalaryWhatsAppById = sendSalaryWhatsAppById;
+
+function resendCurrentSalaryWhatsApp() {
+    const id = document.getElementById('dsId')?.value;
+    const driverName = document.getElementById('dsDriverName')?.value.trim();
+    const driverPhone = document.getElementById('dsDriverPhone')?.value.trim();
+    const amount = parseFloat(document.getElementById('dsAmount')?.value) || 0;
+    const date = document.getElementById('dsDate')?.value || new Date().toISOString().split('T')[0];
+    const vehicleId = document.getElementById('dsVehicle')?.value || '';
+    const status = document.getElementById('dsStatus')?.value || 'paid';
+    const notes = document.getElementById('dsNotes')?.value.trim() || '';
+
+    if (!driverName) { showToast('Enter driver name first', 'error'); return; }
+    if (amount <= 0) { showToast('Enter valid salary amount first', 'error'); return; }
+
+    const cfg = getWhatsAppConfig();
+    if (!normalizeWhatsAppDigits(driverPhone, cfg.countryCode)) {
+        showToast('Enter a valid employee WhatsApp number first', 'error');
+        document.getElementById('dsDriverPhone')?.focus();
+        return;
+    }
+    saveEmployeePhone(driverName, driverPhone);
+
+    const record = { id: id || generateUUID(), driverName, driverPhone: formatDisplayPhone(driverPhone), amount, date, vehicleId, status, notes };
+    const { waUrl, message } = buildSalaryWhatsAppUrl(record, cfg.countryCode);
+
+    if (cfg.provider === 'wa_link' || (cfg.provider === 'meta' && (!cfg.metaPhoneId || !cfg.metaToken)) || (cfg.provider === 'webhook' && !cfg.webhookUrl)) {
+        const win = window.open(waUrl, '_blank', 'noopener,noreferrer');
+        if (id) markSalaryWhatsAppDelivered(record, 'wa_link');
+        showWhatsAppActionToast(record, waUrl, message, win ? 'Opened WhatsApp for' : 'Tap to send WhatsApp to');
+    } else {
+        dispatchSalaryWhatsAppBackground(record, cfg);
+    }
+}
+window.resendCurrentSalaryWhatsApp = resendCurrentSalaryWhatsApp;
+
+function toggleWhatsAppProviderFields(provider) {
+    const metaEl = document.getElementById('waMetaFields');
+    const hookEl = document.getElementById('waWebhookFields');
+    const srvEl = document.getElementById('waServerFields');
+    if (metaEl) metaEl.style.display = provider === 'meta' ? 'block' : 'none';
+    if (hookEl) hookEl.style.display = provider === 'webhook' ? 'block' : 'none';
+    if (srvEl) srvEl.style.display = provider === 'server' ? 'block' : 'none';
+    if (provider === 'server') probeWhatsAppServerStatus();
+}
+window.toggleWhatsAppProviderFields = toggleWhatsAppProviderFields;
+
+async function probeWhatsAppServerStatus() {
+    const pill = document.getElementById('waServerStatusPill');
+    if (!pill) return;
+    const base = (document.getElementById('waServerUrl')?.value || getWhatsAppConfig().serverUrl || '').trim().replace(/\/+$/, '');
+    const endpoint = base ? `${base}/api/whatsapp/status` : '/api/whatsapp/status';
+    pill.textContent = 'Checking backend server WhatsApp API status...';
+    try {
+        const res = await fetch(endpoint);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        pill.textContent = data.apiConfigured
+            ? `Backend online — active provider: ${data.provider.toUpperCase()} (silent auto-send ready)`
+            : 'Backend online — no server API key in .env yet (falls back to wa.me link)';
+    } catch (_) {
+        pill.textContent = 'No Node backend detected on this origin (static site uses Instant WhatsApp / Webhook / Meta)';
+    }
+}
+
+function openWhatsAppConfigModal() {
+    const modal = document.getElementById('whatsappConfigModal');
+    if (!modal) return;
+    const cfg = getWhatsAppConfig();
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+    setVal('waProviderSelect', cfg.provider || 'wa_link');
+    setVal('waCountryCode', cfg.countryCode || '91');
+    setVal('waMetaPhoneId', cfg.metaPhoneId);
+    setVal('waMetaToken', cfg.metaToken);
+    setVal('waMetaTemplate', cfg.metaTemplate);
+    setVal('waMetaLang', cfg.metaLang || 'en');
+    setVal('waWebhookUrl', cfg.webhookUrl);
+    setVal('waWebhookSecret', cfg.webhookSecret);
+    setVal('waServerUrl', cfg.serverUrl);
+    toggleWhatsAppProviderFields(cfg.provider || 'wa_link');
+    modal.classList.add('show');
+}
+window.openWhatsAppConfigModal = openWhatsAppConfigModal;
+
+function closeWhatsAppConfigModal() {
+    const modal = document.getElementById('whatsappConfigModal');
+    if (modal) modal.classList.remove('show');
+}
+window.closeWhatsAppConfigModal = closeWhatsAppConfigModal;
+
+function saveWhatsAppConfigForm(event) {
+    event.preventDefault();
+    const getVal = (id) => (document.getElementById(id)?.value || '').trim();
+    const provider = getVal('waProviderSelect') || 'wa_link';
+    const countryCode = getVal('waCountryCode').replace(/\D/g, '') || '91';
+    const nextCfg = {
+        provider,
+        countryCode,
+        metaPhoneId: getVal('waMetaPhoneId'),
+        metaToken: getVal('waMetaToken'),
+        metaTemplate: getVal('waMetaTemplate'),
+        metaLang: getVal('waMetaLang') || 'en',
+        webhookUrl: getVal('waWebhookUrl'),
+        webhookSecret: getVal('waWebhookSecret'),
+        serverUrl: getVal('waServerUrl')
+    };
+    saveWhatsAppConfig(nextCfg, true);
+    updateDsSubmitButtonLabel();
+    closeWhatsAppConfigModal();
+    showToast(`WhatsApp delivery mode set to ${getWhatsAppModeDisplayName(provider)}!`, 'success');
+}
+window.saveWhatsAppConfigForm = saveWhatsAppConfigForm;
+
+function testWhatsAppDispatch() {
+    const rawTestPhone = document.getElementById('waTestPhone')?.value.trim();
+    const getVal = (id) => (document.getElementById(id)?.value || '').trim();
+    const tempCfg = {
+        provider: getVal('waProviderSelect') || 'wa_link',
+        countryCode: getVal('waCountryCode').replace(/\D/g, '') || '91',
+        metaPhoneId: getVal('waMetaPhoneId'),
+        metaToken: getVal('waMetaToken'),
+        metaTemplate: getVal('waMetaTemplate'),
+        metaLang: getVal('waMetaLang') || 'en',
+        webhookUrl: getVal('waWebhookUrl'),
+        webhookSecret: getVal('waWebhookSecret'),
+        serverUrl: getVal('waServerUrl')
+    };
+    const digits = normalizeWhatsAppDigits(rawTestPhone, tempCfg.countryCode);
+    if (!digits) {
+        showToast('Enter a valid phone number in Quick Test Delivery', 'error');
+        return;
+    }
+    const sampleRecord = {
+        id: 'test-' + Date.now(),
+        driverName: 'Test Employee',
+        driverPhone: formatDisplayPhone(rawTestPhone),
+        amount: 1500,
+        date: new Date().toISOString().split('T')[0],
+        status: 'paid',
+        notes: 'WhatsApp salary alert test'
+    };
+    const { waUrl, message } = buildSalaryWhatsAppUrl(sampleRecord, tempCfg.countryCode);
+    if (tempCfg.provider === 'wa_link') {
+        const win = window.open(waUrl, '_blank', 'noopener,noreferrer');
+        showWhatsAppActionToast(sampleRecord, waUrl, message, win ? 'Opened WhatsApp test for' : 'Tap to test WhatsApp for');
+    } else {
+        dispatchSalaryWhatsAppBackground(sampleRecord, tempCfg);
+    }
+}
+window.testWhatsAppDispatch = testWhatsAppDispatch;
+
+async function syncSalaryWhatsAppSettingsToSupabase() {
+    if (!isSupabaseConnected || !hasRelationalTables) return;
+    try {
+        const rows = [
+            { key: 'employee_phones', value: getEmployeePhoneBook(), updated_at: new Date().toISOString() },
+            { key: 'salary_meta', value: getSalaryMetaMap(), updated_at: new Date().toISOString() },
+            { key: 'whatsapp_config', value: getSafeWhatsAppConfigForCloud(), updated_at: new Date().toISOString() },
+            { key: 'admin_drivers', value: getManagedDriverState(), updated_at: new Date().toISOString() },
+            { key: 'deleted_vehicles', value: getDeletedVehicleTokens(), updated_at: new Date().toISOString() }
+        ];
+        await supabaseUpsertTable('app_settings', rows, 'key');
+    } catch (e) {
+        console.warn('WhatsApp/Admin app_settings sync warning:', e);
+    }
+}
+
+async function pullSalaryWhatsAppSettingsFromSupabase() {
+    if (!isSupabaseConnected) return;
+    try {
+        const { url, key } = getSupabaseActiveCredentials();
+        const res = await supabaseRestSelect(url, key, 'app_settings', 'select=key,value&key=in.(employee_phones,salary_meta,whatsapp_config,admin_drivers,deleted_vehicles)');
+        if (!res.error && Array.isArray(res.data)) {
+            res.data.forEach(item => {
+                if (!item || !item.key || item.value == null) return;
+                if (item.key === 'employee_phones' && typeof item.value === 'object') {
+                    const merged = { ...item.value, ...getEmployeePhoneBook() };
+                    Object.keys(item.value).forEach(k => {
+                        const cloudItem = item.value[k];
+                        const localItem = merged[k];
+                        if (cloudItem && (!localItem || (cloudItem.updatedAt || '') > (localItem.updatedAt || ''))) {
+                            merged[k] = cloudItem;
+                        }
+                    });
+                    setStore(STORAGE_KEYS.employeePhones, merged);
+                } else if (item.key === 'salary_meta' && typeof item.value === 'object') {
+                    const merged = { ...item.value, ...getSalaryMetaMap() };
+                    Object.keys(item.value).forEach(k => {
+                        const cloudItem = item.value[k];
+                        const localItem = merged[k];
+                        if (cloudItem && (!localItem || (cloudItem.updatedAt || '') > (localItem.updatedAt || ''))) {
+                            merged[k] = cloudItem;
+                        }
+                    });
+                    setStore(STORAGE_KEYS.salaryMeta, merged);
+                } else if (item.key === 'whatsapp_config' && typeof item.value === 'object') {
+                    const localCfg = getWhatsAppConfig();
+                    setStore(STORAGE_KEYS.whatsappConfig, {
+                        ...item.value,
+                        metaToken: localCfg.metaToken || '',
+                        webhookSecret: localCfg.webhookSecret || ''
+                    });
+                } else if (item.key === 'admin_drivers' && typeof item.value === 'object') {
+                    const localState = getManagedDriverState();
+                    if ((item.value.updatedAt || '') > (localState.updatedAt || '') || localState.items.length === 0) {
+                        setStore(STORAGE_KEYS.drivers, {
+                            items: Array.isArray(item.value.items) ? item.value.items : [],
+                            deletedNames: Array.isArray(item.value.deletedNames) ? item.value.deletedNames : [],
+                            updatedAt: item.value.updatedAt || new Date().toISOString()
+                        });
+                    }
+                } else if (item.key === 'deleted_vehicles' && Array.isArray(item.value)) {
+                    const combined = Array.from(new Set([...getDeletedVehicleTokens(), ...item.value]));
+                    setStore(STORAGE_KEYS.deletedVehicles, combined);
+                }
+            });
+            populateDriverDropdowns();
+        }
+    } catch (e) {
+        console.warn('WhatsApp/Admin app_settings pull warning:', e);
+    }
+}
+
 function openDriverSalaryModal(salaryId, prefillDriverName) {
     const modal = document.getElementById('driverSalaryModal');
     if (!modal) return;
-
-    // Fast check: populate vehicle dropdown only if needed
-    const vSelect = document.getElementById('dsVehicle');
-    if (vSelect && (!vSelect.options || vSelect.options.length <= 1)) {
-        const vehicles = getVehicles();
-        vSelect.innerHTML = '<option value="">General / All Fleet</option>' + 
-            vehicles.map(v => `<option value="${v.id}">${v.name} (${v.number})</option>`).join('');
+    renderModalDriverCards();
+    populateDriverSuggestions();
+    if (!modal.dataset.waWired) {
+        modal.dataset.waWired = '1';
+        modal.addEventListener('click', (e) => {
+            if (e.target.closest('.driver-checkbox-card, .driver-select-chk-input')) {
+                setTimeout(() => {
+                    const nameVal = document.getElementById('dsDriverName')?.value || '';
+                    syncPhoneInputForDriverName(nameVal, false);
+                }, 0);
+            }
+        });
+        const nameInput = document.getElementById('dsDriverName');
+        if (nameInput) {
+            nameInput.addEventListener('input', () => {
+                syncPhoneInputForDriverName(nameInput.value, false);
+            });
+        }
     }
+
+    // Keep vehicle dropdown synced with latest Admin Vehicles
+    populateVehicleDropdowns();
+    const autoSendEl = document.getElementById('dsAutoSendWhatsApp');
+    const resendBtn = document.getElementById('dsResendWaBtn');
 
     if (salaryId) {
         const salaries = getDriverSalaries();
-        const item = salaries.find(s => s.id === salaryId);
-        if (item) {
+        const rawItem = salaries.find(s => s.id === salaryId);
+        if (rawItem) {
+            const item = enrichSalaryWithPhoneMeta(rawItem);
             document.getElementById('driverSalaryModalTitle').textContent = 'Edit Driver Salary';
             document.getElementById('dsId').value = item.id;
             document.getElementById('dsDriverName').value = item.driverName || '';
+            const phoneEl = document.getElementById('dsDriverPhone');
+            if (phoneEl) {
+                delete phoneEl.dataset.autoDriver;
+                phoneEl.value = item.driverPhone || '';
+                onDsDriverPhoneInput(phoneEl.value);
+            }
             document.getElementById('dsAmount').value = item.amount || '';
             document.getElementById('dsDate').value = item.date || new Date().toISOString().split('T')[0];
             document.getElementById('dsVehicle').value = item.vehicleId || '';
             document.getElementById('dsNotes').value = item.notes || '';
+            if (autoSendEl) autoSendEl.checked = !item.whatsappSent;
+            if (resendBtn) resendBtn.style.display = 'inline-flex';
             setDsStatus(item.status || 'paid');
             highlightPrimaryDriverCard(item.driverName || '');
             const delBtn = document.getElementById('dsDeleteBtn');
             if (delBtn) delBtn.style.display = 'inline-flex';
+            updateDsSubmitButtonLabel();
             modal.classList.add('show');
             return;
         }
@@ -1945,15 +3244,24 @@ function openDriverSalaryModal(salaryId, prefillDriverName) {
     document.getElementById('dsDate').value = new Date().toISOString().split('T')[0];
     document.getElementById('dsAmount').value = '';
     document.getElementById('dsNotes').value = '';
+    if (autoSendEl) autoSendEl.checked = true;
+    if (resendBtn) resendBtn.style.display = 'none';
+    const phoneEl = document.getElementById('dsDriverPhone');
+    if (phoneEl) {
+        delete phoneEl.dataset.autoDriver;
+        phoneEl.value = '';
+    }
     setDsStatus('paid');
     const delBtn = document.getElementById('dsDeleteBtn');
     if (delBtn) delBtn.style.display = 'none';
 
     if (prefillDriverName) {
         selectPrimaryDriver(prefillDriverName);
+        syncPhoneInputForDriverName(prefillDriverName, true);
     } else {
         document.getElementById('dsDriverName').value = '';
         highlightPrimaryDriverCard('');
+        syncPhoneInputForDriverName('', true);
     }
 
     modal.classList.add('show');
@@ -1973,18 +3281,13 @@ window.closeDriverSalaryModal = closeDriverSalaryModal;
 
 function highlightPrimaryDriverCard(name) {
     const clean = (name || '').trim().toLowerCase();
-    const isKumar = clean === 'kumar';
-    const isThanda = clean.includes('thanda');
-
-    const kCard = document.getElementById('cardDriverKumar');
-    const tCard = document.getElementById('cardDriverThandaPadi');
-    if (kCard) kCard.classList.toggle('active', isKumar);
-    if (tCard) tCard.classList.toggle('active', isThanda);
-
-    const kChk = document.getElementById('chkDriverKumar');
-    const tChk = document.getElementById('chkDriverThandaPadi');
-    if (kChk) kChk.checked = isKumar;
-    if (tChk) tChk.checked = isThanda;
+    document.querySelectorAll('#dsPrimaryDriversGrid .driver-checkbox-card').forEach(card => {
+        const cardName = (card.getAttribute('data-driver-name') || '').trim().toLowerCase();
+        const isMatched = Boolean(clean && cardName === clean);
+        card.classList.toggle('active', isMatched);
+        const chk = card.querySelector('.driver-select-chk-input');
+        if (chk) chk.checked = isMatched;
+    });
 }
 window.highlightPrimaryDriverCard = highlightPrimaryDriverCard;
 
@@ -1995,16 +3298,18 @@ function onDriverCheckboxToggle(name, isChecked) {
     if (isChecked) {
         input.value = name;
         highlightPrimaryDriverCard(name);
+        if (typeof syncPhoneInputForDriverName === 'function') syncPhoneInputForDriverName(name, true);
         const amtInput = document.getElementById('dsAmount');
         if (amtInput) {
             amtInput.focus();
             amtInput.select();
         }
-        showToast(`Driver selected: ${name} (Checkbox checked)`, 'info');
+        showToast(`Driver selected: ${name}`, 'info');
     } else {
         if (input.value.trim().toLowerCase() === name.trim().toLowerCase()) {
             input.value = '';
             highlightPrimaryDriverCard('');
+            if (typeof syncPhoneInputForDriverName === 'function') syncPhoneInputForDriverName('', true);
         }
     }
 }
@@ -2064,11 +3369,15 @@ function saveDriverSalary(event) {
     event.preventDefault();
     const id = document.getElementById('dsId').value;
     const driverName = document.getElementById('dsDriverName').value.trim();
+    const rawPhone = document.getElementById('dsDriverPhone') ? document.getElementById('dsDriverPhone').value.trim() : '';
+    const autoSendEl = document.getElementById('dsAutoSendWhatsApp');
+    const shouldAutoSend = autoSendEl ? autoSendEl.checked : true;
     const amount = parseFloat(document.getElementById('dsAmount').value) || 0;
     const date = document.getElementById('dsDate').value;
     const vehicleId = document.getElementById('dsVehicle').value;
     const status = document.getElementById('dsStatus').value || 'paid';
     const notes = document.getElementById('dsNotes').value.trim();
+    const cfg = getWhatsAppConfig();
 
     if (!driverName) {
         showToast('Please select or enter a driver name', 'error');
@@ -2079,6 +3388,18 @@ function saveDriverSalary(event) {
         return;
     }
 
+    let formattedPhone = '';
+    let waDigits = '';
+    if (rawPhone) {
+        waDigits = normalizeWhatsAppDigits(rawPhone, cfg.countryCode);
+        if (!waDigits) {
+            showToast('Please enter a valid 10-digit employee phone number for WhatsApp', 'error');
+            document.getElementById('dsDriverPhone')?.focus();
+            return;
+        }
+        formattedPhone = formatDisplayPhone(rawPhone);
+    }
+
     const salaries = getDriverSalaries();
     let record;
     if (id) {
@@ -2087,6 +3408,7 @@ function saveDriverSalary(event) {
             record = {
                 ...salaries[index],
                 driverName,
+                driverPhone: formattedPhone,
                 amount,
                 date,
                 vehicleId,
@@ -2100,28 +3422,82 @@ function saveDriverSalary(event) {
         record = {
             id: generateUUID(),
             driverName,
+            driverPhone: formattedPhone,
             amount,
             date,
             vehicleId,
             status,
             notes,
+            whatsappSent: false,
+            whatsappSentAt: null,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString()
         };
         salaries.unshift(record);
     }
 
+    if (formattedPhone) {
+        saveEmployeePhone(driverName, formattedPhone);
+        saveSalaryWhatsAppMeta(record.id, { driverPhone: formattedPhone });
+    } else {
+        saveSalaryWhatsAppMeta(record.id, { driverPhone: '' });
+    }
+
+    // Trigger WhatsApp synchronously inside Submit user gesture for turnkey wa.me mode
+    let syncWaInfo = null;
+    const useBackgroundApi = Boolean(
+        shouldAutoSend &&
+        waDigits &&
+        (
+            (cfg.provider === 'meta' && cfg.metaPhoneId && cfg.metaToken) ||
+            (cfg.provider === 'webhook' && cfg.webhookUrl) ||
+            cfg.provider === 'server'
+        )
+    );
+
+    if (shouldAutoSend && waDigits && !useBackgroundApi) {
+        syncWaInfo = buildSalaryWhatsAppUrl(record, cfg.countryCode);
+        const waWindow = window.open(syncWaInfo.waUrl, '_blank', 'noopener,noreferrer');
+        syncWaInfo.openedWindow = Boolean(waWindow);
+        record.whatsappSent = true;
+        record.whatsappSentAt = new Date().toISOString();
+        record.whatsappProvider = 'wa_link';
+        const idx = salaries.findIndex(s => s.id === record.id);
+        if (idx !== -1) salaries[idx] = record;
+        saveSalaryWhatsAppMeta(record.id, {
+            driverPhone: formattedPhone,
+            whatsappSent: true,
+            whatsappSentAt: record.whatsappSentAt,
+            whatsappProvider: 'wa_link'
+        });
+    }
+
     saveDriverSalaries(salaries);
 
-    // Sync to Supabase
+    // Sync to Supabase & dispatch background WhatsApp API immediately in parallel with button feedback
     if (typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected) {
         uploadDriverSalaryToSupabase(record);
+        syncSalaryWhatsAppSettingsToSupabase();
+    }
+    if (shouldAutoSend && waDigits && useBackgroundApi) {
+        dispatchSalaryWhatsAppBackground(record, cfg);
     }
 
     const submitBtn = (event && event.target) ? event.target.querySelector('button[type="submit"]') : document.querySelector('#driverSalaryForm button[type="submit"]');
     animateButtonSuccess(submitBtn, '✓ Saved Successfully!', () => {
         closeDriverSalaryModal();
         showToast(`Driver salary for ${driverName} (${formatCurrency(amount)}) saved as ${status.toUpperCase()}! ✅`, 'success');
+
+        if (shouldAutoSend && waDigits && !useBackgroundApi && syncWaInfo) {
+            showWhatsAppActionToast(
+                record,
+                syncWaInfo.waUrl,
+                syncWaInfo.message,
+                syncWaInfo.openedWindow
+                    ? 'WhatsApp opened automatically for'
+                    : 'Popup blocked — tap Open WhatsApp to send alert to'
+            );
+        }
 
         // Refresh UI
         renderReports();
@@ -2138,6 +3514,12 @@ function deleteCurrentDriverSalary() {
         let salaries = getDriverSalaries();
         salaries = salaries.filter(s => s.id !== id);
         saveDriverSalaries(salaries);
+
+        const deletedSalaries = getStore('sm_deleted_salaries') || [];
+        if (!deletedSalaries.includes(String(id))) {
+            deletedSalaries.push(String(id));
+            setStore('sm_deleted_salaries', deletedSalaries);
+        }
 
         if (typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected) {
             deleteDriverSalaryFromSupabase(id);
@@ -2158,6 +3540,12 @@ function deleteDriverSalaryById(salaryId) {
         let salaries = getDriverSalaries();
         salaries = salaries.filter(s => s.id !== salaryId);
         saveDriverSalaries(salaries);
+
+        const deletedSalaries = getStore('sm_deleted_salaries') || [];
+        if (!deletedSalaries.includes(String(salaryId))) {
+            deletedSalaries.push(String(salaryId));
+            setStore('sm_deleted_salaries', deletedSalaries);
+        }
 
         if (typeof isSupabaseConnected !== 'undefined' && isSupabaseConnected) {
             deleteDriverSalaryFromSupabase(salaryId);
@@ -2617,7 +4005,10 @@ function applyQuickChargePreset(presetName) {
 }
 window.applyQuickChargePreset = applyQuickChargePreset;
 
+let activeConvertingBookingId = null;
+
 function openBillModal(billId) {
+    activeConvertingBookingId = null;
     const modal = document.getElementById('billModal');
     const form = document.getElementById('billForm');
     form.reset();
@@ -2755,6 +4146,7 @@ function deleteCurrentModalBill() {
 window.deleteCurrentModalBill = deleteCurrentModalBill;
 
 function closeBillModal() {
+    activeConvertingBookingId = null;
     document.getElementById('billModal').classList.remove('show');
 }
 
@@ -2923,12 +4315,29 @@ function saveBill(event) {
         commitBillNumber(assignedNumber);
 
         billData.createdAt = new Date().toISOString();
-        bills.push(billData);
+        bills.unshift(billData);
         addNotification(`New bill ${billData.billNumber} created for ${billData.customerName}`);
         showToast(`Bill ${billData.billNumber} created successfully! 🎉`, 'success');
     }
 
+    const convertedBookingId = (!id && activeConvertingBookingId) ? activeConvertingBookingId : null;
+    activeConvertingBookingId = null;
+
+    bills.sort(compareBillsNewestFirst);
     saveBills(bills);
+
+    if (convertedBookingId && typeof updateBookingStatus === 'function') {
+        updateBookingStatus(convertedBookingId, 'completed');
+    }
+
+    if (typeof filterBills === 'function') {
+        filterBills();
+    } else if (typeof renderBills === 'function') {
+        renderBills();
+    }
+    if (currentPage === 'billing') {
+        window.scrollTo(0, 0);
+    }
 
     if (isSupabaseConnected) {
         uploadBillToSupabase(billData);
@@ -2937,11 +4346,43 @@ function saveBill(event) {
     const submitBtn = (event && event.target) ? event.target.querySelector('button[type="submit"]') : document.querySelector('#billForm button[type="submit"]');
     animateButtonSuccess(submitBtn, '✓ Saved Successfully!', () => {
         closeBillModal();
-        renderBills();
-        renderDashboard();
-        renderVehicles();
-        renderReports();
+        markOffscreenPagesDirty(currentPage);
+        dirtyPages.delete(currentPage);
+        if (currentPage === 'billing') {
+            filterBills();
+            window.scrollTo(0, 0);
+        } else if (currentPage === 'dashboard') {
+            renderDashboard();
+        } else if (currentPage === 'vehicles') {
+            renderVehicles();
+        } else if (currentPage === 'reports') {
+            renderReports();
+        } else if (currentPage === 'bookings') {
+            if (typeof renderWebsiteBookings === 'function') renderWebsiteBookings();
+        }
     });
+}
+
+function parseBillNumberNumeric(billNum) {
+    const m = String(billNum || '').match(/(\d+)/);
+    return m ? (parseInt(m[1], 10) || 0) : 0;
+}
+
+function compareBillsNewestFirst(a, b) {
+    const bDate = new Date((b && b.date) || 0).getTime() || 0;
+    const aDate = new Date((a && a.date) || 0).getTime() || 0;
+    if (bDate !== aDate) return bDate - aDate;
+
+    const bCreated = Date.parse((b && b.createdAt) || '') || 0;
+    const aCreated = Date.parse((a && a.createdAt) || '') || 0;
+    if (bCreated !== aCreated) return bCreated - aCreated;
+
+    const numDiff = parseBillNumberNumeric(b && b.billNumber) - parseBillNumberNumeric(a && a.billNumber);
+    if (numDiff !== 0) return numDiff;
+
+    const bUpdated = Date.parse((b && b.updatedAt) || '') || 0;
+    const aUpdated = Date.parse((a && a.updatedAt) || '') || 0;
+    return bUpdated - aUpdated;
 }
 
 function renderBillCardHtml(bill) {
@@ -3008,27 +4449,29 @@ function renderBills() {
         return;
     }
 
-    // Sort by date (newest first)
-    const sortedBills = [...bills].sort((a, b) => new Date(b.date) - new Date(a.date));
+    // Sort newest first (date -> creation time -> bill number -> updated time)
+    const sortedBills = [...bills].sort(compareBillsNewestFirst);
     container.innerHTML = sortedBills.map(renderBillCardHtml).join('');
 }
 
-function renderDriverSalaryCardHtml(s) {
+function renderDriverSalaryCardHtml(rawSalary) {
+    const s = enrichSalaryWithPhoneMeta(rawSalary);
     const v = getVehicleById(s.vehicleId);
     const isPaid = (s.status || 'paid') !== 'unpaid';
 
     return `
-    <div class="bill-item salary-entry-card" onclick="openDriverSalaryModal('${s.id}')" style="border-left:3px solid #10b981;">
+    <div class="bill-item salary-entry-card" onclick="openDriverSalaryModal('${s.id}')">
         <div class="bill-item-top">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <span class="badge-tag-salary" style="font-size:11px;padding:3px 9px;">👤 Driver Salary</span>
                 <span class="${isPaid ? 'badge-salary-paid' : 'badge-salary-unpaid'}">${isPaid ? '✓ PAID' : '⏳ UNPAID'}</span>
+                ${s.whatsappSent ? '<span class="badge-wa-sent" title="WhatsApp salary notification sent">💬 WA Sent</span>' : ''}
             </div>
             <span class="bill-item-amount" style="color:#0ea5e9;">${formatCurrency(s.amount)}</span>
         </div>
         <div class="bill-item-middle">
-            <span class="bill-item-customer" style="color:#000000;font-weight:700;">👤 ${s.driverName}</span>
-            <span class="bill-item-route">${s.notes || 'Driver salary payout'}</span>
+            <span class="bill-item-customer" style="color:#000000;font-weight:700;">👤 ${escapeWaHtml(s.driverName)}</span>
+            <span class="bill-item-route">${s.driverPhone ? `<span class="salary-phone-chip">📞 ${escapeWaHtml(s.driverPhone)}</span> ` : ''}${escapeWaHtml(s.notes || 'Driver salary payout')}</span>
         </div>
         <div class="bill-item-bottom">
             <span class="bill-item-meta">
@@ -3037,6 +4480,7 @@ function renderDriverSalaryCardHtml(s) {
             </span>
         </div>
         <div class="bill-item-actions" onclick="event.stopPropagation()">
+            <button class="bill-action-btn wa-btn" onclick="event.stopPropagation(); sendSalaryWhatsAppById('${s.id}');" title="${s.driverPhone ? 'Send WhatsApp salary alert to ' + escapeWaHtml(s.driverPhone) : 'Add phone number & send WhatsApp'}">💬 ${s.whatsappSent ? 'Resend WA' : 'WhatsApp'}</button>
             <button class="bill-action-btn" onclick="openDriverSalaryModal('${s.id}')">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                 Edit
@@ -3121,10 +4565,19 @@ function filterBills() {
         return;
     }
 
-    // Create combined sorted items
+    // Create combined sorted items (newest first)
     const billItems = bills.map(b => ({ type: 'bill', date: b.date, data: b }));
     const salaryItems = standaloneSalaries.map(s => ({ type: 'salary', date: s.date, data: s }));
-    const combined = [...billItems, ...salaryItems].sort((a, b) => new Date(b.date) - new Date(a.date));
+    const combined = [...billItems, ...salaryItems].sort((a, b) => {
+        if (a.type === 'bill' && b.type === 'bill') {
+            return compareBillsNewestFirst(a.data, b.data);
+        }
+        const dateDiff = (new Date(b.date || 0).getTime() || 0) - (new Date(a.date || 0).getTime() || 0);
+        if (dateDiff !== 0) return dateDiff;
+        const bCreated = Date.parse(b.data?.createdAt || b.data?.updatedAt || '') || 0;
+        const aCreated = Date.parse(a.data?.createdAt || a.data?.updatedAt || '') || 0;
+        return bCreated - aCreated;
+    });
 
     container.innerHTML = combined.map(item => {
         if (item.type === 'salary') {
@@ -4168,6 +5621,7 @@ function switchReportTxnTab(tab) {
     if (fuelSec) fuelSec.style.display = tab === 'fuel' ? 'flex' : 'none';
     if (salarySec) salarySec.style.display = tab === 'salary' ? 'flex' : 'none';
     if (serviceSec) serviceSec.style.display = tab === 'service' ? 'flex' : 'none';
+    if (tab === 'salary' && typeof decorateReportSalaryLedger === 'function') decorateReportSalaryLedger();
 }
 
 function populateReportVehicleFilter() {
@@ -4913,7 +6367,7 @@ function renderPeriodTxnList(bills, fuel, salaries, services) {
                     <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="margin-bottom:8px;opacity:0.6;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                     <p style="margin:0 0 12px 0;">No driver salary payout records found for this period</p>
                     <button type="button" class="btn-primary-app btn-sm" onclick="openDriverSalaryModal()" style="background:linear-gradient(135deg, #10B981, #059669);border-color:rgba(16,185,129,0.4);">
-                        + Add Driver Salary
+                        Add Driver Salary
                     </button>
                 </div>`;
         } else {
@@ -4943,7 +6397,7 @@ function renderPeriodTxnList(bills, fuel, salaries, services) {
                         <span>Driver Salary Ledger (Operating Expenses)</span>
                     </div>
                     <button type="button" class="btn-primary-app btn-sm" onclick="openDriverSalaryModal()" style="background:linear-gradient(135deg, #10B981, #059669);font-size:11px;padding:5px 12px;border-color:rgba(16,185,129,0.4);">
-                        + Add Driver Salary
+                        Add Driver Salary
                     </button>
                 </div>
 
@@ -5057,7 +6511,7 @@ function renderPeriodTxnList(bills, fuel, salaries, services) {
                         <span>Vehicle Service & Maintenance Expenses</span>
                     </div>
                     <button type="button" class="btn-primary-app btn-sm" onclick="openVehicleServiceModal()" style="font-size:11px;padding:5px 12px;">
-                        + Add Service Expense
+                        Add Service Expense
                     </button>
                 </div>
                 <div class="empty-state" style="padding:24px 20px;text-align:center;color:var(--text-muted);">
@@ -5074,7 +6528,7 @@ function renderPeriodTxnList(bills, fuel, salaries, services) {
                         <span>Vehicle Service & Maintenance Ledger (${sortedServices.length} records • Total: <strong style="color:var(--orange);">${formatCurrency(totalServiceAmount)}</strong>)</span>
                     </div>
                     <button type="button" class="btn-primary-app btn-sm" onclick="openVehicleServiceModal()" style="font-size:11px;padding:5px 12px;">
-                        + Add Service Expense
+                        Add Service Expense
                     </button>
                 </div>
             `;
@@ -5152,6 +6606,49 @@ function toggleSalaryPaidStatus(billId, newStatus, event) {
     showToast(`Salary for ${bill.driverName || 'driver'} marked as ${newStatus.toUpperCase()}! ✅`, 'success');
 }
 window.toggleSalaryPaidStatus = toggleSalaryPaidStatus;
+
+function decorateReportSalaryLedger() {
+    const salarySec = document.getElementById('reportSalarySection');
+    if (!salarySec) return;
+    const cards = salarySec.querySelectorAll('[onclick*="openDriverSalaryModal("]');
+    if (!cards.length) return;
+    const salaries = getDriverSalaries();
+    cards.forEach(card => {
+        if (card.dataset.waDecorated === '1') return;
+        const attr = card.getAttribute('onclick') || '';
+        const match = attr.match(/openDriverSalaryModal\(['"]([^'"]+)['"]/);
+        if (!match) return;
+        const salaryId = match[1];
+        const raw = salaries.find(x => String(x.id) === String(salaryId));
+        if (!raw) return;
+        const enriched = enrichSalaryWithPhoneMeta(raw);
+        card.dataset.waDecorated = '1';
+
+        const bar = document.createElement('div');
+        bar.className = 'report-salary-wa-bar';
+        bar.onclick = (e) => e.stopPropagation();
+        bar.innerHTML = `
+            <span class="report-salary-wa-info">
+                ${enriched.driverPhone ? `<span class="salary-phone-chip">📞 ${escapeWaHtml(enriched.driverPhone)}</span>` : '<span class="salary-phone-missing">No phone saved</span>'}
+                ${enriched.whatsappSent ? '<span class="badge-wa-sent">💬 WA Sent</span>' : ''}
+            </span>
+            <button type="button" class="btn-salary-wa btn-salary-wa-sm" onclick="event.stopPropagation(); sendSalaryWhatsAppById('${escapeWaHtml(enriched.id)}')">
+                💬 ${enriched.whatsappSent ? 'Resend WA' : 'Send WhatsApp'}
+            </button>
+        `;
+        card.appendChild(bar);
+    });
+}
+window.decorateReportSalaryLedger = decorateReportSalaryLedger;
+
+if (typeof renderPeriodTxnList === 'function') {
+    const _baseRenderPeriodTxnList = renderPeriodTxnList;
+    renderPeriodTxnList = function(...args) {
+        const res = _baseRenderPeriodTxnList.apply(this, args);
+        decorateReportSalaryLedger();
+        return res;
+    };
+}
 
 // ===== EXPORT PERIOD CSV =====
 function exportPeriodReportCsv() {
@@ -5397,7 +6894,7 @@ function printReportStatement() {
             .kpi-val.orange { color:#d97706; }
             .kpi-val.teal { color:#0ea5e9; }
             .kpi-sub { font-size:10px; color:#64748b; margin-top:2px; }
-            h3 { font-family:'Outfit', sans-serif; font-size:15px; margin:22px 0 10px 0; color:#0f172a; border-left:4px solid #EF5226; padding-left:8px; }
+            h3 { font-family:'Outfit', sans-serif; font-size:15px; margin:22px 0 10px 0; color:#0f172a; border-bottom:1.5px solid #cbd5e1; padding-bottom:4px; }
             table { width:100%; border-collapse:collapse; margin-bottom:16px; font-size:12px; }
             th { background:#f1f5f9; padding:8px 8px; text-align:left; font-size:11px; text-transform:uppercase; color:#475569; border:1px solid #cbd5e1; white-space:nowrap; }
             td { padding:7px 8px; border:1px solid #e2e8f0; }
@@ -5688,24 +7185,27 @@ function exportAllData() {
 }
 
 // ===== TOAST NOTIFICATIONS =====
-function showToast(message, type = 'info') {
+function showToast(message, type = 'info', durationMs = 3000, actionHtml = '') {
     const container = document.getElementById('toastContainer');
+    if (!container) return;
     const toast = document.createElement('div');
-    toast.className = `toast ${type}`;
+    toast.className = `toast ${type}` + (actionHtml ? ' toast-with-actions' : '');
 
     const icons = {
         success: '✅',
         error: '❌',
-        info: 'ℹ️'
+        info: 'ℹ️',
+        warning: '⚠️'
     };
 
-    toast.innerHTML = `<span>${icons[type] || 'ℹ️'}</span> ${message}`;
+    toast.innerHTML = `<div class="toast-main-row"><span>${icons[type] || 'ℹ️'}</span> <span class="toast-msg-text">${message}</span></div>${actionHtml ? `<div class="toast-actions">${actionHtml}</div>` : ''}`;
     container.appendChild(toast);
 
+    const waitMs = Math.max(2000, parseInt(durationMs, 10) || 3000);
     setTimeout(() => {
         toast.classList.add('hide');
         setTimeout(() => toast.remove(), 300);
-    }, 3000);
+    }, waitMs);
 }
 
 // ===== SERVICE WORKER REGISTRATION =====
@@ -5740,6 +7240,10 @@ document.addEventListener('keydown', (e) => {
         closeQuickAdd();
         closeSidebar();
         closeSupabaseModal();
+        closeAdminVehicleModal();
+        closeAdminDriverModal();
+        closeWhatsAppConfigModal();
+        if (typeof closeManualBookingModal === 'function') closeManualBookingModal();
     }
 });
 
@@ -5816,7 +7320,8 @@ function mapBillFromSupabase(row) {
         driverSalaryStatus: row.driver_salary_status || 'paid',
         notes: row.notes || '',
         createdAt: row.created_at,
-        updatedAt: row.updated_at
+        updatedAt: row.updated_at,
+        _fromCloud: true
     };
 }
 
@@ -5853,7 +7358,8 @@ function mapFuelFromSupabase(row) {
         driver: row.driver || '',
         notes: row.notes || '',
         createdAt: row.created_at,
-        updatedAt: row.updated_at
+        updatedAt: row.updated_at,
+        _fromCloud: true
     };
 }
 
@@ -5873,15 +7379,28 @@ async function waitForSupabaseSDK(timeoutMs = 2500) {
     return false;
 }
 
+async function fetchWithTimeout(resource, options = {}, timeoutMs = 12000) {
+    if (typeof AbortController === 'undefined') {
+        return fetch(resource, options);
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(resource, { ...options, signal: controller.signal });
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 async function supabaseRestSelect(url, key, table, query = 'select=*') {
     try {
-        const res = await fetch(`${url}/rest/v1/${table}?${query}`, {
+        const res = await fetchWithTimeout(`${url}/rest/v1/${table}?${query}`, {
             headers: {
                 'apikey': key,
                 'Authorization': `Bearer ${key}`,
                 'Accept': 'application/json'
             }
-        });
+        }, 12000);
         if (!res.ok) {
             const msg = await res.text().catch(() => res.statusText);
             return { data: null, error: { message: msg || `HTTP ${res.status}`, status: res.status } };
@@ -5894,37 +7413,45 @@ async function supabaseRestSelect(url, key, table, query = 'select=*') {
 }
 
 async function supabaseRestUpsert(url, key, table, rows, onConflict = '') {
-    const conflictQs = onConflict ? `?on_conflict=${encodeURIComponent(onConflict)}` : '';
-    const res = await fetch(`${url}/rest/v1/${table}${conflictQs}`, {
-        method: 'POST',
-        headers: {
-            'apikey': key,
-            'Authorization': `Bearer ${key}`,
-            'Content-Type': 'application/json',
-            'Prefer': 'resolution=merge-duplicates,return=minimal'
-        },
-        body: JSON.stringify(rows)
-    });
-    if (!res.ok) {
-        const msg = await res.text().catch(() => res.statusText);
-        return { error: { message: msg || `HTTP ${res.status}`, status: res.status } };
+    try {
+        const conflictQs = onConflict ? `?on_conflict=${encodeURIComponent(onConflict)}` : '';
+        const res = await fetchWithTimeout(`${url}/rest/v1/${table}${conflictQs}`, {
+            method: 'POST',
+            headers: {
+                'apikey': key,
+                'Authorization': `Bearer ${key}`,
+                'Content-Type': 'application/json',
+                'Prefer': 'resolution=merge-duplicates,return=minimal'
+            },
+            body: JSON.stringify(rows)
+        }, 12000);
+        if (!res.ok) {
+            const msg = await res.text().catch(() => res.statusText);
+            return { error: { message: msg || `HTTP ${res.status}`, status: res.status } };
+        }
+        return { error: null };
+    } catch (netErr) {
+        return { error: { message: netErr?.message || 'Network request failed', isNetworkError: true } };
     }
-    return { error: null };
 }
 
 async function supabaseRestDelete(url, key, table, id) {
-    const res = await fetch(`${url}/rest/v1/${table}?id=eq.${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: {
-            'apikey': key,
-            'Authorization': `Bearer ${key}`
+    try {
+        const res = await fetchWithTimeout(`${url}/rest/v1/${table}?id=eq.${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+            headers: {
+                'apikey': key,
+                'Authorization': `Bearer ${key}`
+            }
+        }, 12000);
+        if (!res.ok) {
+            const msg = await res.text().catch(() => res.statusText);
+            return { error: { message: msg || `HTTP ${res.status}`, status: res.status } };
         }
-    });
-    if (!res.ok) {
-        const msg = await res.text().catch(() => res.statusText);
-        return { error: { message: msg || `HTTP ${res.status}`, status: res.status } };
+        return { error: null };
+    } catch (netErr) {
+        return { error: { message: netErr?.message || 'Network request failed', isNetworkError: true } };
     }
-    return { error: null };
 }
 
 async function supabaseSelectTable(table, limit = 0) {
@@ -6031,7 +7558,7 @@ async function uploadFuelToSupabase(fuel) {
     }
 }
 
-function mapDriverSalaryToSupabase(salary) {
+function mapDriverSalaryToSupabase(salary, includePhoneColumns = hasDriverSalaryPhoneColumns === true) {
     const vUUID = salary.vehicleId ? getVehicleUUID(salary.vehicleId) : null;
     const row = {
         date: salary.date,
@@ -6045,28 +7572,53 @@ function mapDriverSalaryToSupabase(salary) {
     if (salary.id && isValidUUID(salary.id)) {
         row.id = salary.id;
     }
+    if (includePhoneColumns) {
+        row.driver_phone = salary.driverPhone || null;
+        row.whatsapp_sent = Boolean(salary.whatsappSent);
+        row.whatsapp_sent_at = salary.whatsappSentAt || null;
+    }
     return row;
 }
 
 function mapDriverSalaryFromSupabase(row) {
+    const meta = getSalaryMetaMap()[String(row.id)] || {};
+    const bookPhone = getEmployeePhoneForName(row.driver_name);
+    const driverPhone = row.driver_phone || meta.driverPhone || bookPhone || '';
+    if (row.driver_phone) {
+        saveEmployeePhone(row.driver_name, row.driver_phone);
+    }
     return {
         id: row.id,
         date: row.date,
         driverName: row.driver_name,
+        driverPhone,
         amount: parseFloat(row.amount) || 0,
         status: row.status || 'paid',
         vehicleId: row.vehicle_id || '',
         notes: row.notes || '',
+        whatsappSent: Boolean(row.whatsapp_sent || meta.whatsappSent),
+        whatsappSentAt: row.whatsapp_sent_at || meta.whatsappSentAt || null,
         createdAt: row.created_at,
-        updatedAt: row.updated_at
+        updatedAt: row.updated_at,
+        _fromCloud: true
     };
 }
 
 async function uploadDriverSalaryToSupabase(salary) {
     if (!isSupabaseConnected || !hasRelationalTables) return;
     try {
-        const row = mapDriverSalaryToSupabase(salary);
-        const { error } = await supabaseUpsertTable('driver_salaries', [row]);
+        const enriched = enrichSalaryWithPhoneMeta(salary);
+        let row = mapDriverSalaryToSupabase(enriched, hasDriverSalaryPhoneColumns === true);
+        let { error } = await supabaseUpsertTable('driver_salaries', [row]);
+        if (error && hasDriverSalaryPhoneColumns === true) {
+            const msg = String(error.message || '').toLowerCase();
+            if (msg.includes('driver_phone') || msg.includes('whatsapp_sent') || msg.includes('42703') || msg.includes('pgrst204')) {
+                hasDriverSalaryPhoneColumns = false;
+                row = mapDriverSalaryToSupabase(enriched, false);
+                const retry = await supabaseUpsertTable('driver_salaries', [row]);
+                error = retry.error;
+            }
+        }
         if (error) {
             console.error('Supabase driver salary upsert error:', error);
         } else {
@@ -6154,9 +7706,13 @@ async function persistFleetToSupabase() {
     }
 }
 
-// Optimized view refresher that avoids freezing the UI on desktop/mobile
+// Fast view refresher that renders ONLY active view & marks off-screen tabs dirty
 function refreshActiveViews() {
     if (typeof populateVehicleDropdowns === 'function') populateVehicleDropdowns();
+    if (typeof populateDriverDropdowns === 'function') populateDriverDropdowns();
+    markOffscreenPagesDirty(currentPage);
+    dirtyPages.delete(currentPage);
+
     if (currentPage === 'dashboard') {
         renderDashboard();
     } else if (currentPage === 'vehicles') {
@@ -6169,21 +7725,9 @@ function refreshActiveViews() {
         if (typeof renderReports === 'function') renderReports();
     } else if (currentPage === 'bookings') {
         if (typeof renderWebsiteBookings === 'function') renderWebsiteBookings();
+    } else if (currentPage === 'admin') {
+        if (typeof renderAdminSettings === 'function') renderAdminSettings();
     }
-
-    // Lazy background-refresh non-active pages when the CPU/main thread is idle
-    const deferIdle = (typeof window.requestIdleCallback === 'function')
-        ? window.requestIdleCallback
-        : (cb) => setTimeout(cb, 120);
-
-    deferIdle(() => {
-        try {
-            if (currentPage !== 'dashboard' && typeof renderDashboard === 'function') renderDashboard();
-            if (currentPage !== 'vehicles' && typeof renderVehicles === 'function') renderVehicles();
-            if (currentPage !== 'billing' && typeof renderBills === 'function') renderBills();
-            if (currentPage !== 'fuel' && typeof renderFuelLogs === 'function') renderFuelLogs();
-        } catch (_) {}
-    });
 }
 
 let supabaseManualLocalSession = false;
@@ -6199,9 +7743,12 @@ function clearSupabaseReconnectTimer() {
     supabaseReconnectAttempt = 0;
 }
 
+let supabaseKeepaliveTimer = null;
+let supabaseHealthCheckInFlight = false;
+
 function scheduleSupabaseAutoReconnect() {
     if (isSupabaseConnected || supabaseManualLocalSession || supabaseReconnectTimer) return;
-    const delays = [4000, 8000, 15000, 30000];
+    const delays = [2500, 5000, 10000, 20000, 30000];
     const delay = delays[Math.min(supabaseReconnectAttempt, delays.length - 1)];
     supabaseReconnectAttempt++;
     supabaseReconnectTimer = setTimeout(() => {
@@ -6211,6 +7758,46 @@ function scheduleSupabaseAutoReconnect() {
         }
     }, delay);
 }
+
+async function verifyAndRecoverSupabaseConnection() {
+    if (supabaseManualLocalSession || supabaseHealthCheckInFlight) return false;
+    supabaseHealthCheckInFlight = true;
+    try {
+        if (!isSupabaseConnected) {
+            clearSupabaseReconnectTimer();
+            return await initSupabase();
+        }
+        const { url, key } = getSupabaseActiveCredentials();
+        const probe = await supabaseRestSelect(url, key, 'vehicles', 'select=id&limit=1');
+        if (probe.error) {
+            const status = probe.error.status;
+            const errMsg = String(probe.error.message || '').toLowerCase();
+            const isMissingTableOnly = status === 404 || errMsg.includes('pgrst205') || errMsg.includes('does not exist');
+            if (probe.error.isNetworkError || status === 401 || status === 403 || !isMissingTableOnly) {
+                isSupabaseConnected = false;
+                supabaseClient = null;
+                updateSupabaseUI(false, 'Reconnecting to Supabase...');
+                scheduleSupabaseAutoReconnect();
+                return false;
+            }
+        }
+        return true;
+    } catch (_) {
+        return false;
+    } finally {
+        supabaseHealthCheckInFlight = false;
+    }
+}
+
+function startSupabaseKeepalive() {
+    if (supabaseKeepaliveTimer) clearInterval(supabaseKeepaliveTimer);
+    supabaseKeepaliveTimer = setInterval(() => {
+        if (!document.hidden && !supabaseManualLocalSession) {
+            verifyAndRecoverSupabaseConnection();
+        }
+    }, 25000);
+}
+startSupabaseKeepalive();
 
 async function ensureSupabaseRealtimeClient(url, key) {
     if (supabaseClient || !hasRelationalTables) return;
@@ -6248,16 +7835,23 @@ async function initSupabase() {
 }
 
 window.addEventListener('online', () => {
-    if (!isSupabaseConnected && !supabaseManualLocalSession) {
+    if (!supabaseManualLocalSession) {
         clearSupabaseReconnectTimer();
-        initSupabase();
+        verifyAndRecoverSupabaseConnection();
+    }
+});
+
+window.addEventListener('focus', () => {
+    if (!document.hidden && !supabaseManualLocalSession && !isSupabaseConnected) {
+        clearSupabaseReconnectTimer();
+        verifyAndRecoverSupabaseConnection();
     }
 });
 
 document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !isSupabaseConnected && !supabaseManualLocalSession) {
+    if (!document.hidden && !supabaseManualLocalSession) {
         clearSupabaseReconnectTimer();
-        initSupabase();
+        verifyAndRecoverSupabaseConnection();
     }
 });
 
@@ -6349,11 +7943,15 @@ async function connectToSupabase(url, key, verbose = true) {
                 const cloudFuelIds = new Set(getFuelLogs().map(f => String(f.id)));
                 const cloudServiceIds = new Set(getVehicleServices().map(s => String(s.id)));
                 const cloudSalaryIds = new Set((typeof getDriverSalaries === 'function' ? getDriverSalaries() : []).map(s => String(s.id)));
+                const delBillsSet = new Set(getStore('sm_deleted_bills') || []);
+                const delFuelSet = new Set(getStore('sm_deleted_fuel') || []);
+                const delSvcSet = new Set(getStore('sm_deleted_services') || []);
+                const delSalSet = new Set(getStore('sm_deleted_salaries') || []);
 
-                const unsyncedBills = preLocalBills.filter(b => b && b.id && !cloudBillIds.has(String(b.id)) && !cloudBillNums.has(String(b.billNumber || '')));
-                const unsyncedFuel = preLocalFuel.filter(f => f && f.id && !cloudFuelIds.has(String(f.id)));
-                const unsyncedServices = preLocalServices.filter(s => s && s.id && !cloudServiceIds.has(String(s.id)));
-                const unsyncedSalaries = preLocalSalaries.filter(s => s && s.id && !cloudSalaryIds.has(String(s.id)));
+                const unsyncedBills = preLocalBills.filter(b => b && b.id && !b._fromCloud && !delBillsSet.has(String(b.id)) && !cloudBillIds.has(String(b.id)) && !cloudBillNums.has(String(b.billNumber || '')));
+                const unsyncedFuel = preLocalFuel.filter(f => f && f.id && !f._fromCloud && !delFuelSet.has(String(f.id)) && !cloudFuelIds.has(String(f.id)));
+                const unsyncedServices = preLocalServices.filter(s => s && s.id && !s._fromCloud && !delSvcSet.has(String(s.id)) && !cloudServiceIds.has(String(s.id)));
+                const unsyncedSalaries = preLocalSalaries.filter(s => s && s.id && !s._fromCloud && !delSalSet.has(String(s.id)) && !cloudSalaryIds.has(String(s.id)));
 
                 if (unsyncedBills.length || unsyncedFuel.length || unsyncedServices.length || unsyncedSalaries.length) {
                     await Promise.all([
@@ -6435,30 +8033,69 @@ async function seedDefaultVehiclesToCloud() {
     }
 }
 
+let realtimePullDebounceTimer = null;
+function scheduleRealtimePull() {
+    if (realtimePullDebounceTimer) clearTimeout(realtimePullDebounceTimer);
+    realtimePullDebounceTimer = setTimeout(() => {
+        realtimePullDebounceTimer = null;
+        pullFromSupabase(false);
+    }, 350);
+}
+
+function mergeCloudWithRecentLocal(cloudList, localList, pullStartedMs) {
+    const cutoff = pullStartedMs - 3000;
+    const localMap = new Map((localList || []).filter(x => x && x.id).map(x => [String(x.id), x]));
+    const seenIds = new Set();
+    const merged = (cloudList || []).map(cItem => {
+        const key = String(cItem.id);
+        seenIds.add(key);
+        const lItem = localMap.get(key);
+        if (lItem) {
+            const lTime = Date.parse(lItem.updatedAt || lItem.createdAt || '') || 0;
+            const cTime = Date.parse(cItem.updatedAt || cItem.createdAt || '') || 0;
+            if (lTime >= cutoff && lTime >= cTime) {
+                return { ...cItem, ...lItem };
+            }
+        }
+        return cItem;
+    });
+    for (const lItem of (localList || [])) {
+        if (!lItem || !lItem.id) continue;
+        if (!seenIds.has(String(lItem.id))) {
+            const lTime = Date.parse(lItem.updatedAt || lItem.createdAt || '') || 0;
+            if (lTime >= cutoff) merged.unshift(lItem);
+        }
+    }
+    return merged;
+}
+
 function setupSupabaseRealtime() {
     if (!supabaseClient || !hasRelationalTables) return;
     try {
+        if (typeof supabaseClient.removeAllChannels === 'function') {
+            supabaseClient.removeAllChannels();
+        }
         supabaseClient
             .channel('fleet_sync_channel')
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'bills' }, async () => {
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'bills' }, () => {
                 console.log('Realtime bill update detected');
-                await pullFromSupabase(false);
+                scheduleRealtimePull();
             })
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'fuel_logs' }, async () => {
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'fuel_logs' }, () => {
                 console.log('Realtime fuel update detected');
-                await pullFromSupabase(false);
+                scheduleRealtimePull();
             })
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicles' }, async () => {
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicles' }, () => {
                 console.log('Realtime vehicles update detected');
-                await pullFromSupabase(false);
+                scheduleRealtimePull();
             })
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_services' }, async () => {
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_services' }, () => {
                 console.log('Realtime vehicle services update detected');
-                await pullFromSupabase(false);
+                scheduleRealtimePull();
             })
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_salaries' }, async () => {
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_salaries' }, () => {
                 console.log('Realtime driver salary update detected');
-                await pullFromSupabase(false);
+                scheduleRealtimePull();
             })
             .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, async (payload) => {
                 console.log('Realtime website booking update detected', payload);
@@ -6466,7 +8103,20 @@ function setupSupabaseRealtime() {
                     await loadWebsiteBookings(false);
                 }
             })
-            .subscribe();
+            .subscribe((status) => {
+                if (status === 'SUBSCRIBED') {
+                    clearSupabaseReconnectTimer();
+                } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+                    console.warn('Realtime channel state:', status);
+                    if (!supabaseManualLocalSession) {
+                        setTimeout(() => {
+                            if (typeof verifyAndRecoverSupabaseConnection === 'function') {
+                                verifyAndRecoverSupabaseConnection();
+                            }
+                        }, 3000);
+                    }
+                }
+            });
     } catch (e) {
         console.warn('Realtime subscription warning:', e);
     }
@@ -6478,12 +8128,14 @@ async function pullFromSupabase(showToastMsg = true) {
         return;
     }
 
+    const pullStartedMs = Date.now();
     try {
         let pulledData = false;
 
         const deletedBills = getStore('sm_deleted_bills') || [];
         const deletedFuel = getStore('sm_deleted_fuel') || [];
         const deletedServices = getStore('sm_deleted_services') || [];
+        const deletedSalaries = getStore('sm_deleted_salaries') || [];
 
         // 1. Pull all relational tables in parallel (works via SDK or direct REST API)
         if (hasRelationalTables) {
@@ -6496,34 +8148,46 @@ async function pullFromSupabase(showToastMsg = true) {
                     supabaseSelectTable('driver_salaries')
                 ]);
 
-                if (!vRes.error && vRes.data && vRes.data.length > 0) {
-                    setStore(STORAGE_KEYS.vehicles, vRes.data.map(mapVehicleFromSupabase));
+                if (!vRes.error && vRes.data) {
+                    const cloudVehicles = vRes.data.map(mapVehicleFromSupabase).filter(v => !isVehicleDeleted(v));
+                    const cloudPlates = new Set(cloudVehicles.map(v => normalizePlateNumber(v.number)));
+                    const localUnsynced = getVehicles().filter(lv => !isVehicleDeleted(lv) && !cloudPlates.has(normalizePlateNumber(lv.number)));
+                    if (cloudVehicles.length > 0 || localUnsynced.length > 0 || vRes.data.length > 0) {
+                        saveVehicles([...cloudVehicles, ...localUnsynced]);
+                    }
                     pulledData = true;
                 }
 
                 if (!bRes.error && bRes.data) {
                     const validBills = bRes.data.map(mapBillFromSupabase).filter(b => !deletedBills.includes(String(b.id)) && !deletedBills.includes(String(b.billNumber)));
-                    setStore(STORAGE_KEYS.bills, validBills);
+                    const mergedBills = mergeCloudWithRecentLocal(validBills, getBills(), pullStartedMs).sort(compareBillsNewestFirst);
+                    setStore(STORAGE_KEYS.bills, mergedBills);
                     recalibrateBillCounter();
                     pulledData = true;
                 }
 
                 if (!fRes.error && fRes.data) {
                     const validFuel = fRes.data.map(mapFuelFromSupabase).filter(f => !deletedFuel.includes(String(f.id)));
-                    setStore(STORAGE_KEYS.fuel, validFuel);
+                    setStore(STORAGE_KEYS.fuel, mergeCloudWithRecentLocal(validFuel, getFuelLogs(), pullStartedMs));
                     pulledData = true;
                 }
 
                 if (!svRes.error && svRes.data) {
                     const validServices = svRes.data.map(mapVehicleServiceFromSupabase).filter(s => !deletedServices.includes(String(s.id)));
-                    saveVehicleServices(validServices);
+                    saveVehicleServices(mergeCloudWithRecentLocal(validServices, getVehicleServices(), pullStartedMs));
                     pulledData = true;
                 }
 
                 if (!sRes.error && sRes.data) {
-                    const validSalaries = sRes.data.map(mapDriverSalaryFromSupabase);
-                    saveDriverSalaries(validSalaries);
+                    if (sRes.data.length > 0) {
+                        hasDriverSalaryPhoneColumns = Object.prototype.hasOwnProperty.call(sRes.data[0], 'driver_phone');
+                    }
+                    await pullSalaryWhatsAppSettingsFromSupabase();
+                    const validSalaries = sRes.data.map(mapDriverSalaryFromSupabase).filter(s => !deletedSalaries.includes(String(s.id)));
+                    saveDriverSalaries(mergeCloudWithRecentLocal(validSalaries, getDriverSalaries(), pullStartedMs));
                     pulledData = true;
+                } else {
+                    await pullSalaryWhatsAppSettingsFromSupabase();
                 }
             } catch (tableErr) {
                 console.warn('Table query note:', tableErr);
@@ -6600,13 +8264,15 @@ async function syncLocalToSupabase(showSuccessToast = true) {
     if (showSuccessToast) showToast('Syncing records to Supabase Cloud...', 'info');
 
     try {
-        const [billsRes, fuelRes, srvRes, salRes] = await Promise.all([
+        const [vehRes, billsRes, fuelRes, srvRes, salRes] = await Promise.all([
+            supabaseUpsertTable('vehicles', getVehicles().map(mapVehicleToSupabase), 'number'),
             supabaseUpsertTable('bills', bills.map(mapBillToSupabase), 'bill_number'),
             supabaseUpsertTable('fuel_logs', fuel.map(mapFuelToSupabase)),
             supabaseUpsertTable('vehicle_services', services.map(mapVehicleServiceToSupabase)),
-            supabaseUpsertTable('driver_salaries', salaries.map(mapDriverSalaryToSupabase))
+            supabaseUpsertTable('driver_salaries', salaries.map(s => mapDriverSalaryToSupabase(enrichSalaryWithPhoneMeta(s))))
         ]);
 
+        await syncSalaryWhatsAppSettingsToSupabase();
         await persistFleetToSupabase();
         if (showSuccessToast) {
             showToast(`✅ Synced ${billsRes.synced}/${bills.length} bills, ${fuelRes.synced}/${fuel.length} fuel logs, ${srvRes.synced}/${services.length} services & ${salRes.synced}/${salaries.length} driver salaries to Supabase! 🚀☁️`, 'success');
@@ -6636,7 +8302,8 @@ async function checkSupabaseTables(verbose = true) {
             hasRelationalTables = true;
             updateSupabaseUI(true, 'Live Postgres database active. All records sync with Supabase.', true);
             if (data && data.length > 0) {
-                setStore(STORAGE_KEYS.vehicles, data.map(mapVehicleFromSupabase));
+                const cloudVehicles = data.map(mapVehicleFromSupabase).filter(v => !isVehicleDeleted(v));
+                saveVehicles(cloudVehicles);
                 populateVehicleDropdowns();
                 renderVehicles();
             }
@@ -6679,6 +8346,8 @@ function updateSupabaseUI(connected, message, tablesReady = true) {
                 statusCard.className = 'supabase-status-card connected';
             }
             if (statusTitle) statusTitle.textContent = 'Supabase Cloud Database: Active ✅';
+            const adminCloudEl = document.getElementById('adminCloudStatus');
+            if (adminCloudEl) adminCloudEl.textContent = 'Supabase Active';
             if (statusDesc) statusDesc.textContent = message || 'Live Postgres database active. All fleet records, bills, and fuel entries sync directly with Supabase.';
             if (badge) {
                 badge.textContent = 'Supabase Cloud Active';
@@ -6942,10 +8611,13 @@ CREATE TABLE IF NOT EXISTS public.driver_salaries (
     id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
     date DATE NOT NULL,
     driver_name TEXT NOT NULL,
+    driver_phone TEXT,
     amount NUMERIC(12,2) NOT NULL,
     status TEXT DEFAULT 'paid' CHECK (status IN ('paid', 'unpaid')),
     vehicle_id UUID REFERENCES public.vehicles(id) ON DELETE SET NULL,
     notes TEXT,
+    whatsapp_sent BOOLEAN DEFAULT false,
+    whatsapp_sent_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -7061,6 +8733,9 @@ ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS driver_salary_amount NUMERIC(1
 ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS driver_salary_status TEXT DEFAULT 'paid';
 ALTER TABLE public.bills ALTER COLUMN customer_name DROP NOT NULL;
 ALTER TABLE public.vehicles ADD COLUMN IF NOT EXISTS service_cost NUMERIC(12,2) DEFAULT 0;
+ALTER TABLE public.driver_salaries ADD COLUMN IF NOT EXISTS driver_phone TEXT;
+ALTER TABLE public.driver_salaries ADD COLUMN IF NOT EXISTS whatsapp_sent BOOLEAN DEFAULT false;
+ALTER TABLE public.driver_salaries ADD COLUMN IF NOT EXISTS whatsapp_sent_at TIMESTAMPTZ;
 
 -- 13. WEBSITE CUSTOMER BOOKINGS & PUSH SUBSCRIPTIONS TABLES
 CREATE TABLE IF NOT EXISTS public.bookings (
@@ -7358,6 +9033,7 @@ function initWebsiteBookingsEngine() {
 async function loadWebsiteBookings(manual = false) {
     const spinIcon = document.getElementById('syncBookingsSpin');
     if (spinIcon && manual) spinIcon.classList.add('spinning');
+    const fetchStartedMs = Date.now();
 
     try {
         let fetchedBookings = null;
@@ -7380,21 +9056,42 @@ async function loadWebsiteBookings(manual = false) {
         // Channel B: Direct Supabase REST API Fallback (Guaranteed zero-downtime)
         if (!fetchedBookings) {
             const endpoint = `${DEFAULT_SUPABASE_URL}/rest/v1/bookings?select=*&order=created_at.desc`;
-            const resp = await fetch(endpoint, {
+            const resp = await fetchWithTimeout(endpoint, {
                 headers: {
                     'apikey': DEFAULT_SUPABASE_KEY,
                     'Authorization': `Bearer ${DEFAULT_SUPABASE_KEY}`
                 }
-            });
+            }, 12000);
             if (resp.ok) {
                 fetchedBookings = await resp.json();
             }
         }
 
         if (Array.isArray(fetchedBookings)) {
+            // Preserve newly created local bookings & recent local status edits not yet reflected in cloud snapshot
+            const localById = new Map((websiteBookings || []).filter(b => b && b.id).map(b => [b.id, b]));
+            const reconciledCloud = fetchedBookings.map(cb => {
+                if (!cb || !cb.id) return cb;
+                const lb = localById.get(cb.id);
+                if (!lb) return cb;
+                const lbUpd = Date.parse(lb.updated_at || '') || 0;
+                const cbUpd = Date.parse(cb.updated_at || '') || 0;
+                if (lbUpd >= (fetchStartedMs - 90000) && lbUpd > cbUpd) {
+                    return { ...cb, status: lb.status, updated_at: lb.updated_at };
+                }
+                return cb;
+            });
+            const fetchedIds = new Set(reconciledCloud.map(b => b && b.id).filter(Boolean));
+            const recentLocal = (websiteBookings || []).filter(b => {
+                if (!b || !b.id || fetchedIds.has(b.id)) return false;
+                const t = Date.parse(b.created_at || b.updated_at || '') || 0;
+                return t >= (fetchStartedMs - 90000);
+            });
+            const mergedBookings = [...recentLocal, ...reconciledCloud];
+
             // Detect brand-new incoming bookings
             const newArrivals = [];
-            fetchedBookings.forEach(b => {
+            mergedBookings.forEach(b => {
                 if (b && b.id && !knownBookingIds.has(b.id)) {
                     if (!isFirstBookingsLoad) {
                         newArrivals.push(b);
@@ -7403,7 +9100,7 @@ async function loadWebsiteBookings(manual = false) {
                 }
             });
 
-            websiteBookings = fetchedBookings;
+            websiteBookings = mergedBookings;
 
             // Cache locally
             try {
@@ -7593,10 +9290,9 @@ function renderWebsiteBookings() {
                 </p>
                 ${!currentBookingsSearchQuery && currentBookingsFilter === 'all' ? `
                     <div style="margin-top:16px;">
-                        <a href="https://www.srimoorthytransport.in/booking.html" target="_blank" class="btn-primary-app" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
-                            <span>Open Booking Website</span>
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-                        </a>
+                        <button type="button" class="btn-primary-app" onclick="openManualBookingModal()">
+                            <span>New Booking</span>
+                        </button>
                     </div>
                 ` : ''}
             </div>
@@ -7712,7 +9408,7 @@ function renderWebsiteBookings() {
 
                 <!-- Customer Notes if provided -->
                 ${b.notes ? `
-                    <div class="bfc-goods-box" style="border-left-color:#F59E0B;background:rgba(245,158,11,0.06);">
+                    <div class="bfc-goods-box" style="background:rgba(245,158,11,0.06);border-color:rgba(245,158,11,0.35);">
                         <strong>📝 Customer Notes:</strong> ${escapeHtml(b.notes)}
                     </div>
                 ` : ''}
@@ -7735,8 +9431,7 @@ function renderWebsiteBookings() {
                             <span>WhatsApp</span>
                         </a>
                         <button type="button" class="btn-bfc-bill" onclick="convertBookingToBill('${b.id}')" title="Convert this booking into a Bill invoice">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                            <span>+ Bill</span>
+                            <span>Create Bill</span>
                         </button>
                         <button type="button" class="btn-bfc-details" onclick="openBookingDetailModal('${b.id}')" title="View complete details">
                             Details
@@ -7776,7 +9471,12 @@ async function updateBookingStatus(id, newStatus) {
     const booking = websiteBookings.find(b => b.id === id);
     if (!booking) return;
 
+    const nowIso = new Date().toISOString();
     booking.status = newStatus;
+    booking.updated_at = nowIso;
+    try {
+        localStorage.setItem('sm_website_bookings', JSON.stringify(websiteBookings));
+    } catch (_) {}
     updateBookingsBadges();
     renderWebsiteBookings();
 
@@ -7784,18 +9484,18 @@ async function updateBookingStatus(id, newStatus) {
         if (supabaseClient && isSupabaseConnected) {
             await supabaseClient
                 .from('bookings')
-                .update({ status: newStatus, updated_at: new Date().toISOString() })
+                .update({ status: newStatus, updated_at: nowIso })
                 .eq('id', id);
         } else {
-            await fetch(`${DEFAULT_SUPABASE_URL}/rest/v1/bookings?id=eq.${id}`, {
+            await fetchWithTimeout(`${DEFAULT_SUPABASE_URL}/rest/v1/bookings?id=eq.${id}`, {
                 method: 'PATCH',
                 headers: {
                     'Content-Type': 'application/json',
                     'apikey': DEFAULT_SUPABASE_KEY,
                     'Authorization': `Bearer ${DEFAULT_SUPABASE_KEY}`
                 },
-                body: JSON.stringify({ status: newStatus, updated_at: new Date().toISOString() })
-            });
+                body: JSON.stringify({ status: newStatus, updated_at: nowIso })
+            }, 12000);
         }
         showToast(`Booking #${booking.booking_number} marked as ${newStatus}`, 'info');
     } catch (e) {
@@ -7805,7 +9505,7 @@ async function updateBookingStatus(id, newStatus) {
 }
 
 /**
- * Convert a Website Booking directly into an official Bill
+ * Convert a Website Booking directly into an official Bill (stays on Bookings page)
  */
 function convertBookingToBill(id) {
     const booking = websiteBookings.find(b => b.id === id);
@@ -7814,70 +9514,64 @@ function convertBookingToBill(id) {
         return;
     }
 
-    // 1. Open billing page and open bill modal
-    navigateTo('billing');
     openBillModal();
+    activeConvertingBookingId = id;
 
-    // 2. Pre-fill customer & trip details
-    setTimeout(() => {
-        const nameInput = document.getElementById('customerName');
-        const phoneInput = document.getElementById('customerPhone');
-        const fromSelect = document.getElementById('fromLocation');
-        const toInput = document.getElementById('toLocation');
-        const rateInput = document.getElementById('billRate');
-        const totalInput = document.getElementById('totalAmount');
-        const notesInput = document.getElementById('billNotes');
-        const vehicleSelect = document.getElementById('billVehicle');
+    const nameInput = document.getElementById('customerName');
+    const phoneInput = document.getElementById('customerPhone');
+    const dateInput = document.getElementById('billDate');
+    const goodsInput = document.getElementById('goodsDesc');
+    const notesInput = document.getElementById('billNotes');
+    const vehicleSelect = document.getElementById('billVehicle');
 
-        if (nameInput) nameInput.value = booking.customer_name || '';
-        if (phoneInput) phoneInput.value = booking.customer_phone || '';
+    if (nameInput) nameInput.value = booking.customer_name || '';
+    if (phoneInput) phoneInput.value = booking.customer_phone || '';
+    if (dateInput && booking.pickup_date) dateInput.value = booking.pickup_date;
+    if (goodsInput) goodsInput.value = booking.goods_description || '';
 
-        // Match from location if options exist
-        if (fromSelect && booking.pickup_location) {
-            let matched = false;
-            for (let opt of fromSelect.options) {
-                if (opt.value.toLowerCase().includes(booking.pickup_location.toLowerCase())) {
-                    fromSelect.value = opt.value;
-                    matched = true;
-                    break;
-                }
-            }
-            if (!matched) fromSelect.value = 'Kumbakonam';
-        }
+    if (typeof setFromLocationValue === 'function') {
+        setFromLocationValue(booking.pickup_location || 'Kumbakonam');
+    }
+    if (typeof setToLocationValue === 'function') {
+        setToLocationValue(booking.drop_location || '');
+    }
 
-        // Set to location
-        if (toInput) toInput.value = booking.drop_location || '';
-
-        // Match vehicle if vehicle requested matches our fleet
-        if (vehicleSelect && booking.vehicle_type) {
-            const vReq = booking.vehicle_type.toLowerCase();
-            for (let opt of vehicleSelect.options) {
-                if (opt.text.toLowerCase().includes(vReq) || opt.text.toLowerCase().includes('ace')) {
-                    vehicleSelect.value = opt.value;
-                    break;
-                }
+    if (vehicleSelect && booking.vehicle_type) {
+        const vReq = booking.vehicle_type.toLowerCase();
+        for (const opt of vehicleSelect.options) {
+            if (opt.text.toLowerCase().includes(vReq) || opt.text.toLowerCase().includes('ace')) {
+                vehicleSelect.value = opt.value;
+                break;
             }
         }
+    }
 
-        // Set estimated amount
-        if (booking.estimated_amount > 0) {
-            if (rateInput) rateInput.value = booking.estimated_amount;
-            if (totalInput) totalInput.value = booking.estimated_amount;
+    const estAmt = Number(booking.estimated_amount) || 0;
+    const firstRow = document.querySelector('#lineItems .line-item');
+    if (firstRow) {
+        const descSelect = firstRow.querySelector('.item-desc-select');
+        const amtInput = firstRow.querySelector('.item-amount');
+        if (descSelect) {
+            descSelect.value = 'Transport Charge';
+            if (typeof handleChargeSelectChange === 'function') handleChargeSelectChange(descSelect);
         }
-
-        // Set notes with reference
-        if (notesInput) {
-            const extra = [
-                `Web Booking Ref: ${booking.booking_number}`,
-                booking.service_type ? `Service: ${booking.service_type}` : '',
-                booking.goods_description ? `Goods: ${booking.goods_description}` : '',
-                booking.notes ? `Customer Notes: ${booking.notes}` : ''
-            ].filter(Boolean).join(' | ');
-            notesInput.value = extra;
+        if (amtInput && estAmt > 0) {
+            amtInput.value = estAmt;
         }
+        if (typeof calculateBillTotal === 'function') calculateBillTotal();
+    }
 
-        showToast(`Pre-filled bill with website booking details for ${booking.customer_name}! 📋⚡`, 'success');
-    }, 250);
+    if (notesInput) {
+        const extra = [
+            `Web Booking Ref: ${booking.booking_number}`,
+            booking.service_type ? `Service: ${booking.service_type}` : '',
+            booking.goods_description ? `Goods: ${booking.goods_description}` : '',
+            booking.notes ? `Customer Notes: ${booking.notes}` : ''
+        ].filter(Boolean).join(' | ');
+        notesInput.value = extra;
+    }
+
+    showToast(`Pre-filled bill for ${booking.customer_name || 'customer'}`, 'info');
 }
 
 /**
@@ -8076,6 +9770,86 @@ function promptResetBookings() {
         showToast('Bookings cache reset. Fetching fresh cloud data...', 'info');
     }
 }
+
+function openManualBookingModal() {
+    const modal = document.getElementById('manualBookingModal');
+    const form = document.getElementById('manualBookingForm');
+    if (!modal || !form) return;
+    form.reset();
+    const dateEl = document.getElementById('mbDate');
+    if (dateEl) dateEl.value = new Date().toISOString().split('T')[0];
+    const pickupEl = document.getElementById('mbPickup');
+    if (pickupEl && !pickupEl.value) pickupEl.value = 'Kumbakonam';
+    modal.classList.add('show');
+}
+
+function closeManualBookingModal() {
+    const modal = document.getElementById('manualBookingModal');
+    if (modal) modal.classList.remove('show');
+}
+
+async function saveManualBooking(event) {
+    event.preventDefault();
+    const customer_name = (document.getElementById('mbCustName')?.value || '').trim();
+    const customer_phone = (document.getElementById('mbCustPhone')?.value || '').trim();
+    const pickup_location = (document.getElementById('mbPickup')?.value || '').trim();
+    const drop_location = (document.getElementById('mbDrop')?.value || '').trim();
+    const pickup_date = document.getElementById('mbDate')?.value || new Date().toISOString().split('T')[0];
+    const pickup_time = (document.getElementById('mbTime')?.value || 'Anytime').trim() || 'Anytime';
+    const vehicle_type = document.getElementById('mbVehicle')?.value || 'Tata Ace';
+    const estimated_amount = parseFloat(document.getElementById('mbAmount')?.value || '0') || 0;
+    const goods_description = (document.getElementById('mbGoods')?.value || '').trim();
+
+    if (!customer_name || !customer_phone || !pickup_location || !drop_location) {
+        showToast('Please enter customer name, phone, pickup, and drop locations.', 'error');
+        return;
+    }
+
+    const newBooking = {
+        id: generateUUID(),
+        booking_number: 'BK-' + Math.floor(100000 + Math.random() * 900000),
+        source_website: 'App Entry',
+        customer_name,
+        customer_phone,
+        pickup_location,
+        drop_location,
+        pickup_date,
+        pickup_time,
+        vehicle_type,
+        estimated_amount,
+        goods_description,
+        service_type: 'Manual Entry',
+        status: 'pending',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+    };
+
+    knownBookingIds.add(newBooking.id);
+    websiteBookings.unshift(newBooking);
+    try {
+        localStorage.setItem('sm_website_bookings', JSON.stringify(websiteBookings));
+    } catch (_) {}
+
+    updateBookingsBadges();
+    renderWebsiteBookings();
+    closeManualBookingModal();
+
+    if (isSupabaseConnected) {
+        const { error } = await supabaseUpsertTable('bookings', [newBooking]);
+        if (error) {
+            console.warn('Manual booking Supabase sync warning:', error);
+            showToast(`Booking #${newBooking.booking_number} saved locally`, 'info');
+            return;
+        }
+    }
+
+    showToast(`Booking #${newBooking.booking_number} saved`, 'success');
+}
+
+window.openManualBookingModal = openManualBookingModal;
+window.closeManualBookingModal = closeManualBookingModal;
+window.saveManualBooking = saveManualBooking;
+window.verifyAndRecoverSupabaseConnection = verifyAndRecoverSupabaseConnection;
 
 
 

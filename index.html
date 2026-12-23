@@ -13,9 +13,9 @@
     <link rel="apple-touch-icon" href="logo.png?v=62">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet">
     <link rel="preload" as="image" href="logo.png?v=62">
-    <link rel="stylesheet" href="style.css?v=65">
+    <link rel="stylesheet" href="style.css?v=70">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
 </head>
 <body>
@@ -39,24 +39,18 @@
         </div>
     </div>
 
-    <!-- Login Screen (Clean Executive Portal - Logo & SRI MOORTHY TRANSPORT) -->
+    <!-- Login Screen -->
     <div id="loginScreen" class="clean-login-screen" style="display:none;">
-        <div class="clean-login-backdrop">
-            <div class="clean-ambient-glow glow-1"></div>
-            <div class="clean-ambient-glow glow-2"></div>
-        </div>
-
         <div class="clean-login-container">
-            <!-- Centered Clean Login Card -->
             <div class="clean-login-card" id="loginCard">
-                
-                <!-- Brand Header: Only Logo and Name SRI MOORTHY TRANSPORT -->
+                <!-- Brand Header -->
                 <div class="clean-brand-header">
                     <div class="clean-logo-ring">
-                        <img src="logo.png?v=62" alt="Sri Moorthy Logo" class="clean-logo-img">
+                        <img src="logo.png?v=62" alt="Sri Moorthy Transport Logo" class="clean-logo-img">
                     </div>
-                    <h1 class="clean-brand-title">SRI MOORTHY TRANSPORT</h1>
-                    <p class="clean-brand-subtitle">Sign in to continue to your fleet account</p>
+                    <span class="clean-portal-kicker">Fleet Management Portal</span>
+                    <h1 class="clean-brand-title">Sri Moorthy Transport</h1>
+                    <p class="clean-brand-subtitle">Sign in to manage fleet trips, billing, fuel and drivers</p>
                 </div>
 
                 <!-- Alert Banner -->
@@ -76,24 +70,23 @@
                     </div>
                 </div>
 
-                <!-- Form: Browser and Google Password Manager save enabled -->
+                <!-- Login Form -->
                 <form id="loginForm" method="POST" action="javascript:void(0)" onsubmit="handleLoginSubmit(event)" autocomplete="on">
-                    <!-- Username Capsule Input -->
                     <div class="clean-input-group">
-                        <label for="loginUsername" class="clean-input-label">Username</label>
+                        <label for="loginUsername" class="clean-input-label">Operator Username</label>
                         <div class="clean-input-wrap">
-                            <div class="clean-icon-badge" aria-hidden="true">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                            <span class="clean-input-icon" aria-hidden="true">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                     <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
                                     <circle cx="12" cy="7" r="4"></circle>
                                 </svg>
-                            </div>
+                            </span>
                             <input 
                                 type="text" 
                                 id="loginUsername" 
                                 name="username" 
                                 class="clean-input-field" 
-                                placeholder="Enter username (e.g. moorthy)" 
+                                placeholder="Enter username" 
                                 autocomplete="username" 
                                 autocapitalize="none" 
                                 autocorrect="off" 
@@ -103,16 +96,15 @@
                         </div>
                     </div>
 
-                    <!-- Password Capsule Input -->
                     <div class="clean-input-group">
                         <label for="loginPassword" class="clean-input-label">Password</label>
                         <div class="clean-input-wrap">
-                            <div class="clean-icon-badge" aria-hidden="true">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                            <span class="clean-input-icon" aria-hidden="true">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                     <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                                     <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
                                 </svg>
-                            </div>
+                            </span>
                             <input 
                                 type="password" 
                                 id="loginPassword" 
@@ -128,65 +120,42 @@
                                 id="togglePasswordBtn" 
                                 onclick="togglePasswordVisibility()" 
                                 aria-label="Toggle password visibility" 
-                                title="Show / Hide Password"
+                                title="Show or hide password"
                             >
-                                <svg class="eye-icon-show" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                                <svg class="eye-icon-hide" style="display:none;" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FF6B00" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+                                <svg class="eye-icon-show" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                <svg class="eye-icon-hide" style="display:none;" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
                             </button>
                         </div>
                     </div>
 
-                    <!-- Options Row -->
                     <div class="clean-options-row">
                         <label class="clean-checkbox-label">
                             <input type="checkbox" id="loginRememberMe" name="remember" checked>
-                            <span class="clean-checkbox-text">Remember me</span>
+                            <span class="clean-checkbox-text">Keep me signed in</span>
                         </label>
-                        <button type="button" class="clean-forgot-btn" onclick="onForgotPasswordClick()">Forgot Password?</button>
+                        <button type="button" class="clean-forgot-btn" onclick="onForgotPasswordClick()">Reset Help?</button>
                     </div>
 
-                    <!-- Submit Button -->
                     <button type="submit" class="clean-submit-btn" id="loginSubmitBtn">
                         <span class="btn-spinner" id="loginBtnSpinner" style="display:none;"></span>
-                        <span class="btn-text" id="loginBtnText">Sign In to Dashboard</span>
-                        <svg class="btn-arrow-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6">
+                        <span class="btn-text" id="loginBtnText">Sign In</span>
+                        <svg class="btn-arrow-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
                             <line x1="5" y1="12" x2="19" y2="12"></line>
                             <polyline points="12 5 19 12 12 19"></polyline>
                         </svg>
                     </button>
                 </form>
 
-                <!-- OR Divider -->
-                <div class="clean-or-divider">
-                    <span class="or-line"></span>
-                    <span class="or-label">OR</span>
-                    <span class="or-line"></span>
-                </div>
-
-                <!-- Secondary Action Button -->
-                <button type="button" class="clean-secondary-btn" onclick="onLoginReportsClick()">
-                    <div class="sec-btn-left">
-                        <div class="sec-icon-circle">
-                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#0C2340" stroke-width="2.2">
-                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                                <polyline points="14 2 14 8 20 8"></polyline>
-                                <line x1="16" y1="13" x2="8" y2="13"></line>
-                                <line x1="16" y1="17" x2="8" y2="17"></line>
-                                <polyline points="10 9 9 9 8 9"></polyline>
-                            </svg>
-                        </div>
-                        <span class="sec-btn-label">Fleet Reports &amp; Analytics</span>
-                    </div>
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0C2340" stroke-width="2.3">
-                        <line x1="5" y1="12" x2="19" y2="12"></line>
-                        <polyline points="12 5 19 12 12 19"></polyline>
-                    </svg>
-                </button>
-
-                <!-- Security Trust Footer -->
-                <div class="clean-security-badge">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
-                    <span>Secure Fleet Portal &bull; Encrypted Session</span>
+                <!-- Footer Links & Security -->
+                <div class="clean-login-footer">
+                    <a href="tel:+918940481999" class="clean-help-link">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                        <span>Support: 89404 81999</span>
+                    </a>
+                    <span class="clean-security-pill">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+                        Encrypted Portal
+                    </span>
                 </div>
             </div>
         </div>
@@ -222,20 +191,22 @@
                 </div>
 
                 <!-- Live Fleet Telematics Status -->
-                <div class="header-fleet-telematics-chip">
+                <div class="header-fleet-telematics-chip" onclick="navigateTo('admin')" style="cursor:pointer;" title="Manage fleet vehicles &amp; drivers">
                     <span class="telematics-beacon"></span>
-                    <span>3/3 ONLINE</span>
-                    <span class="telematics-sub">• GPS LOCKED</span>
+                    <span id="headerActiveVehiclesLabel">3 ACTIVE</span>
+                    <span class="telematics-sub">• FLEET READY</span>
                 </div>
             </div>
 
             <div class="header-right">
                 <!-- Desktop Primary Action -->
                 <button type="button" class="header-cta-btn" onclick="openBillModal()" title="Create New Bill">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    <span>+ New Bill</span>
+                    <span>New Bill</span>
                 </button>
 
+                <button class="header-btn" id="headerAdminBtn" onclick="navigateTo('admin')" title="Admin Settings (Vehicles &amp; Drivers)">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                </button>
                 <button class="header-btn" id="themeBtn" onclick="toggleThemePicker()" title="Theme Accent Color">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a7 7 0 0 0-7 7c0 2 1.5 3.5 3 4 1.5.5 2 1 2 2.5 0 .8.7 1.5 1.5 1.5h.5a7 7 0 0 0 0-14z"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/><circle cx="12" cy="6" r="1.5" fill="currentColor"/><circle cx="16" cy="8" r="1.5" fill="currentColor"/></svg>
                 </button>
@@ -314,6 +285,10 @@
                 <a href="#" class="sidebar-link" data-page="reports" onclick="navigateTo('reports')">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
                     Reports
+                </a>
+                <a href="#" class="sidebar-link" data-page="admin" onclick="navigateTo('admin')">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    Admin Settings
                 </a>
                 <a href="https://app.fleetocity.co.in" target="_blank" rel="noopener noreferrer" class="sidebar-link" onclick="closeSidebar();">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="2" y1="12" x2="4" y2="12"/></svg>
@@ -421,35 +396,6 @@
                     </div>
                 </div>
 
-                <!-- Live Fleet Telemetry Ticker Ribbon -->
-                <div class="telemetry-ticker-bar">
-                    <div class="ticker-badge"><span class="ticker-live-dot"></span>LIVE FLEET</div>
-                    <div class="ticker-track">
-                        <div class="ticker-content">
-                            <span class="ticker-item"><span class="ticker-dot green"></span><strong>TN68C6003</strong> TATA ACE • Online</span>
-                            <span class="ticker-sep">•</span>
-                            <span class="ticker-item"><span class="ticker-dot green"></span><strong>TN68W2419</strong> TATA ACE • Ready</span>
-                            <span class="ticker-sep">•</span>
-                            <span class="ticker-item"><span class="ticker-dot green"></span><strong>TN82K1945</strong> DOST+ • Online</span>
-                            <span class="ticker-sep">•</span>
-                            <span class="ticker-item"><span class="ticker-dot blue"></span><strong>Monthly Calculations</strong> Active</span>
-                            <span class="ticker-sep">•</span>
-                            <span class="ticker-item"><span class="ticker-dot orange"></span><strong>Sri Moorthy Transport</strong> Fast Delivery</span>
-                            <span class="ticker-sep">•</span>
-                            <span class="ticker-item"><span class="ticker-dot green"></span><strong>TN68C6003</strong> TATA ACE • Online</span>
-                            <span class="ticker-sep">•</span>
-                            <span class="ticker-item"><span class="ticker-dot green"></span><strong>TN68W2419</strong> TATA ACE • Ready</span>
-                            <span class="ticker-sep">•</span>
-                            <span class="ticker-item"><span class="ticker-dot green"></span><strong>TN82K1945</strong> DOST+ • Online</span>
-                            <span class="ticker-sep">•</span>
-                            <span class="ticker-item"><span class="ticker-dot blue"></span><strong>Monthly Calculations</strong> Active</span>
-                            <span class="ticker-sep">•</span>
-                            <span class="ticker-item"><span class="ticker-dot orange"></span><strong>Sri Moorthy Transport</strong> Fast Delivery</span>
-                            <span class="ticker-sep">•</span>
-                        </div>
-                    </div>
-                </div>
-
                 <!-- Monthly Financial Calculation Command Card -->
                 <div class="monthly-calc-card">
                     <div class="monthly-calc-header">
@@ -539,25 +485,22 @@
 
                 <!-- Stats Cards -->
                 <div class="stats-row">
-                    <div class="stat-card-app glow-orange">
+                    <div class="stat-card-app">
                         <div class="stat-card-top-row">
                             <div class="stat-card-icon orange">
-                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
                             </div>
-                            <span class="stat-trend-chip green">Fleet Active</span>
+                            <span class="stat-trend-chip green">Active</span>
                         </div>
                         <div class="stat-card-info">
                             <span class="stat-card-label">Total Vehicles</span>
                             <span class="stat-card-value" id="totalVehicles">3</span>
                         </div>
-                        <div class="stat-progress-track">
-                            <div class="stat-progress-bar orange" style="width: 100%;"></div>
-                        </div>
                     </div>
-                    <div class="stat-card-app glow-green">
+                    <div class="stat-card-app">
                         <div class="stat-card-top-row">
-                            <div class="stat-card-icon green">
-                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                            <div class="stat-card-icon purple">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
                             </div>
                             <span class="stat-trend-chip blue" id="dashboardBillsPill">Month</span>
                         </div>
@@ -565,14 +508,11 @@
                             <span class="stat-card-label">Monthly Bills</span>
                             <span class="stat-card-value" id="totalBills">0</span>
                         </div>
-                        <div class="stat-progress-track">
-                            <div class="stat-progress-bar green" style="width: 75%;"></div>
-                        </div>
                     </div>
-                    <div class="stat-card-app glow-blue">
+                    <div class="stat-card-app">
                         <div class="stat-card-top-row">
-                            <div class="stat-card-icon blue">
-                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                            <div class="stat-card-icon green">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
                             </div>
                             <span class="stat-trend-chip orange">Income</span>
                         </div>
@@ -580,14 +520,11 @@
                             <span class="stat-card-label">Monthly Revenue</span>
                             <span class="stat-card-value" id="totalRevenue">₹0</span>
                         </div>
-                        <div class="stat-progress-track">
-                            <div class="stat-progress-bar blue" style="width: 85%;"></div>
-                        </div>
                     </div>
-                    <div class="stat-card-app glow-purple">
+                    <div class="stat-card-app">
                         <div class="stat-card-top-row">
-                            <div class="stat-card-icon purple">
-                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 22V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M13 10h4a2 2 0 0 1 2 2v8"/><line x1="3" y1="22" x2="23" y2="22"/></svg>
+                            <div class="stat-card-icon blue">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 22V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M13 10h4a2 2 0 0 1 2 2v8"/><line x1="3" y1="22" x2="23" y2="22"/></svg>
                             </div>
                             <span class="stat-trend-chip purple">Diesel</span>
                         </div>
@@ -595,23 +532,17 @@
                             <span class="stat-card-label">Monthly Fuel Cost</span>
                             <span class="stat-card-value" id="totalFuelCost">₹0</span>
                         </div>
-                        <div class="stat-progress-track">
-                            <div class="stat-progress-bar purple" style="width: 45%;"></div>
-                        </div>
                     </div>
-                    <div class="stat-card-app glow-green" id="statCardNetProfit">
+                    <div class="stat-card-app" id="statCardNetProfit">
                         <div class="stat-card-top-row">
-                            <div class="stat-card-icon emerald" style="background:rgba(16,185,129,0.15);color:#10b981;">
-                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/></svg>
+                            <div class="stat-card-icon green">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/></svg>
                             </div>
                             <span class="stat-trend-chip green" id="netProfitMarginBadge">+0% Margin</span>
                         </div>
                         <div class="stat-card-info">
                             <span class="stat-card-label">Monthly Net Profit</span>
-                            <span class="stat-card-value" id="totalNetProfit" style="color:var(--green, #10b981);">₹0</span>
-                        </div>
-                        <div class="stat-progress-track">
-                            <div class="stat-progress-bar green" id="netProfitProgressBar" style="width: 100%;"></div>
+                            <span class="stat-card-value" id="totalNetProfit">₹0</span>
                         </div>
                     </div>
                 </div>
@@ -620,45 +551,34 @@
                 <div class="quick-actions">
                     <h3 class="section-title-app">Quick Actions</h3>
                     <div class="quick-actions-grid">
-                        <button class="quick-action-btn" onclick="navigateTo('billing'); setTimeout(()=>document.getElementById('newBillBtn').click(), 300)">
-                            <div class="qa-icon orange"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></div>
+                        <button class="quick-action-btn" onclick="navigateTo('billing'); setTimeout(()=>document.getElementById('newBillBtn').click(), 180)">
+                            <div class="qa-icon orange"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></div>
                             <span>New Bill</span>
                         </button>
                         <button class="quick-action-btn" onclick="openDriverSalaryModal()">
-                            <div class="qa-icon emerald" style="background:rgba(16,185,129,0.15);color:#10B981;"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M16 11h6m-3-3v6"/></svg></div>
+                            <div class="qa-icon green"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
                             <span>Driver Salary</span>
                         </button>
                         <button class="quick-action-btn" onclick="openVehicleServiceModal()">
-                            <div class="qa-icon orange" style="background:rgba(239,82,38,0.15);color:var(--orange);"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></div>
+                            <div class="qa-icon blue"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></div>
                             <span>Service Expense</span>
                         </button>
-                        <button class="quick-action-btn" onclick="navigateTo('fuel'); setTimeout(()=>document.getElementById('addFuelBtn').click(), 300)">
-                            <div class="qa-icon green"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 22V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M13 10h4a2 2 0 0 1 2 2v8"/><line x1="3" y1="22" x2="23" y2="22"/></svg></div>
+                        <button class="quick-action-btn" onclick="navigateTo('fuel'); setTimeout(()=>document.getElementById('addFuelBtn').click(), 180)">
+                            <div class="qa-icon blue"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 22V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M13 10h4a2 2 0 0 1 2 2v8"/><line x1="3" y1="22" x2="23" y2="22"/></svg></div>
                             <span>Add Fuel</span>
                         </button>
                         <button class="quick-action-btn" onclick="navigateTo('reports')" title="View Monthly Financial Analytics">
-                            <div class="qa-icon purple"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
+                            <div class="qa-icon purple"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
                             <span>Monthly Analytics</span>
                         </button>
-                        <button class="quick-action-btn" onclick="navigateTo('vehicles')">
-                            <div class="qa-icon blue"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg></div>
-                            <span>Vehicles</span>
+                        <button class="quick-action-btn" onclick="openAdminVehicleModal()">
+                            <div class="qa-icon green"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg></div>
+                            <span>Add Vehicle</span>
                         </button>
-                        <button class="quick-action-btn" onclick="openSupabaseModal()">
-                            <div class="qa-icon teal"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M21.362 9.354H12V.396a.396.396 0 0 0-.716-.234L.362 14.25a.396.396 0 0 0 .316.64H12v8.71a.396.396 0 0 0 .716.234l10.922-14.088a.396.396 0 0 0-.276-.392z"/></svg></div>
-                            <span>Supabase</span>
+                        <button class="quick-action-btn" onclick="navigateTo('admin')">
+                            <div class="qa-icon orange"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></div>
+                            <span>Admin Settings</span>
                         </button>
-                    </div>
-                </div>
-
-                <!-- Recent Activity -->
-                <div class="recent-section">
-                    <h3 class="section-title-app">Recent Activity</h3>
-                    <div class="activity-list" id="recentActivity">
-                        <div class="empty-state">
-                            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                            <p>No recent activity. Start by creating a new bill or adding fuel!</p>
-                        </div>
                     </div>
                 </div>
 
@@ -677,9 +597,14 @@
                         <p class="page-subtitle">Manage your fleet vehicles, live status & maintenance costs</p>
                     </div>
                     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                        <button class="btn-primary-app" onclick="openVehicleServiceModal()" title="Add Service & Maintenance Expense">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                            <span>+ Service Expense</span>
+                        <button type="button" class="btn-secondary-app" onclick="openAdminVehicleModal()" title="Add a new vehicle to fleet">
+                            <span>Add Vehicle</span>
+                        </button>
+                        <button type="button" class="btn-secondary-app" onclick="navigateTo('admin')" title="Open Fleet &amp; Driver Admin Settings">
+                            <span>Manage in Admin</span>
+                        </button>
+                        <button class="btn-primary-app" onclick="openVehicleServiceModal()" title="Add Service &amp; Maintenance Expense">
+                            <span>Service Expense</span>
                         </button>
                     </div>
                 </div>
@@ -707,12 +632,11 @@
                             Set Bill #
                         </button>
                         <button class="btn-primary-app btn-driver-salary-box" id="addDriverSalaryBtn" onclick="openDriverSalaryModal()" title="Add Driver Salary Payout">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M16 11h6m-3-3v6"/></svg>
-                            <span>+ Add Driver Salary</span>
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                            <span>Driver Salary</span>
                         </button>
                         <button class="btn-primary-app" id="newBillBtn" onclick="openBillModal()">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                            New Bill
+                            <span>New Bill</span>
                         </button>
                     </div>
                 </div>
@@ -759,20 +683,19 @@
                             <span class="dsq-sub">Click driver or checkbox to add salary payout</span>
                         </div>
                     </div>
-                    <div class="dsq-drivers">
+                    <div class="dsq-drivers" id="dsqDriversContainer">
                         <button type="button" class="btn-dsq-driver" onclick="openDriverSalaryModalWith('Kumar')">
                             <span class="dsq-chk-pill"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><polyline points="20 6 9 17 4 12"/></svg></span>
                             <span class="dsq-avatar avatar-kumar">K</span>
-                            <span class="dsq-name" style="color:#000000;font-weight:800;">Kumar</span>
+                            <span class="dsq-name">Kumar</span>
                         </button>
                         <button type="button" class="btn-dsq-driver" onclick="openDriverSalaryModalWith('Thanda Padi')">
                             <span class="dsq-chk-pill"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><polyline points="20 6 9 17 4 12"/></svg></span>
                             <span class="dsq-avatar avatar-thandapadi">T</span>
-                            <span class="dsq-name" style="color:#000000;font-weight:800;">Thanda Padi</span>
+                            <span class="dsq-name">Thanda Padi</span>
                         </button>
                         <button type="button" class="btn-dsq-add" onclick="openDriverSalaryModal()">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                            <span>+ More / Other</span>
+                            <span>Other / Custom</span>
                         </button>
                     </div>
                 </div>
@@ -820,8 +743,7 @@
                         <p class="page-subtitle">Track fuel expenses for your fleet</p>
                     </div>
                     <button class="btn-primary-app" id="addFuelBtn" onclick="openFuelModal()">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                        Add Fuel
+                        <span>Add Fuel</span>
                     </button>
                 </div>
 
@@ -992,6 +914,9 @@
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" class="sync-spin-icon" id="syncBookingsSpin"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
                             <span>Sync Now</span>
                         </button>
+                        <button type="button" class="btn-primary-app" onclick="openManualBookingModal()" title="Create new customer booking on this page">
+                            <span>New Booking</span>
+                        </button>
                     </div>
                 </div>
 
@@ -1054,6 +979,99 @@
                     <!-- Rendered dynamically -->
                 </div>
             </section>
+
+            <!-- ========== ADMIN SETTINGS PAGE ========== -->
+            <section class="page" id="page-admin">
+                <div class="page-header">
+                    <div>
+                        <h2 class="page-title">Admin Settings</h2>
+                        <p class="page-subtitle">Self-service control for fleet vehicles, drivers, WhatsApp automation and cloud sync</p>
+                    </div>
+                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                        <button type="button" class="btn-secondary-app" onclick="openAdminVehicleModal()">
+                            <span>Add Vehicle</span>
+                        </button>
+                        <button type="button" class="btn-primary-app" onclick="openAdminDriverModal()">
+                            <span>Add Driver</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Summary Counts Strip -->
+                <div class="admin-kpi-strip">
+                    <div class="admin-kpi-card">
+                        <span class="admin-kpi-label">Registered Vehicles</span>
+                        <strong class="admin-kpi-value" id="adminTotalVehiclesCount">0</strong>
+                    </div>
+                    <div class="admin-kpi-card">
+                        <span class="admin-kpi-label">Active Drivers</span>
+                        <strong class="admin-kpi-value" id="adminTotalDriversCount">0</strong>
+                    </div>
+                    <div class="admin-kpi-card">
+                        <span class="admin-kpi-label">WhatsApp Mode</span>
+                        <strong class="admin-kpi-value admin-kpi-sm" id="adminWaModeStatus">Instant WhatsApp</strong>
+                    </div>
+                    <div class="admin-kpi-card">
+                        <span class="admin-kpi-label">Cloud Database</span>
+                        <strong class="admin-kpi-value admin-kpi-sm" id="adminCloudStatus">Connecting...</strong>
+                    </div>
+                </div>
+
+                <!-- Admin Sections Grid -->
+                <div class="admin-sections-grid">
+                    <!-- Self-Service Fleet Vehicles Manager -->
+                    <div class="admin-panel-card">
+                        <div class="admin-panel-head">
+                            <div>
+                                <h3>Fleet Vehicles</h3>
+                                <p>Add new trucks or remove retired vehicles across bills, fuel logs and reports</p>
+                            </div>
+                            <button type="button" class="btn-primary-app btn-sm-app" onclick="openAdminVehicleModal()">Add Vehicle</button>
+                        </div>
+                        <div class="admin-entity-list" id="adminVehiclesList"></div>
+                    </div>
+
+                    <!-- Self-Service Drivers & Staff Directory -->
+                    <div class="admin-panel-card">
+                        <div class="admin-panel-head">
+                            <div>
+                                <h3>Drivers &amp; Staff Directory</h3>
+                                <p>Add drivers with WhatsApp numbers for instant salary payouts &amp; auto-notifications</p>
+                            </div>
+                            <button type="button" class="btn-primary-app btn-sm-app" onclick="openAdminDriverModal()">Add Driver</button>
+                        </div>
+                        <div class="admin-entity-list" id="adminDriversList"></div>
+                    </div>
+                </div>
+
+                <!-- Integrations & Data Tools -->
+                <div class="admin-tools-card">
+                    <div class="admin-panel-head">
+                        <div>
+                            <h3>Automation &amp; System Tools</h3>
+                            <p>Configure WhatsApp salary alerts, Supabase sync and backup exports</p>
+                        </div>
+                    </div>
+                    <div class="admin-tools-grid">
+                        <button type="button" class="admin-tool-btn" onclick="openWhatsAppConfigModal()">
+                            <strong>WhatsApp Alert API</strong>
+                            <span>Choose Instant WhatsApp, Webhook or Meta Cloud API</span>
+                        </button>
+                        <button type="button" class="admin-tool-btn" onclick="openSupabaseModal()">
+                            <strong>Supabase Cloud Sync</strong>
+                            <span>Manage URL, SQL schema and force cloud sync</span>
+                        </button>
+                        <button type="button" class="admin-tool-btn" onclick="exportAllData()">
+                            <strong>Export Full Backup (JSON)</strong>
+                            <span>Download all bills, vehicles, fuel, salaries &amp; drivers</span>
+                        </button>
+                        <button type="button" class="admin-tool-btn" onclick="syncLocalToSupabase(true)">
+                            <strong>Push Local Changes Now</strong>
+                            <span>Upload offline entries to live cloud database</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
         </main>
 
         <!-- Bottom Navigation (Floating Pill Dock) -->
@@ -1073,10 +1091,12 @@
                 </svg>
                 <span>Fleet</span>
             </button>
-            <button class="nav-tab fab" onclick="openQuickAdd()" title="Quick Power Actions" aria-label="Quick Power Actions">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
-                    <line x1="12" y1="2" x2="12" y2="12"/>
+            <button class="nav-tab fab" onclick="openQuickAdd()" title="Quick Actions" aria-label="Quick Actions">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+                    <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+                    <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+                    <rect x="14" y="14" width="7" height="7" rx="1.5"/>
                 </svg>
                 <span class="fab-badge-dot" id="fabBookingDot" style="display:none;"></span>
             </button>
@@ -1124,6 +1144,12 @@
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M16 11h6m-3-3v6"/></svg>
                 </div>
                 <span>Driver Salary</span>
+            </button>
+            <button class="quick-add-item" onclick="closeQuickAdd(); navigateTo('admin')">
+                <div class="qa-item-icon" style="background:rgba(15,23,42,0.08);color:#0F172A;">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                </div>
+                <span>Admin Settings</span>
             </button>
         </div>
     </div>
@@ -1355,7 +1381,7 @@
                     <div class="line-items-section">
                         <div class="line-items-header">
                             <label>Charges</label>
-                            <button type="button" class="btn-text" onclick="addLineItem()">+ Add Item</button>
+                            <button type="button" class="btn-text" onclick="addLineItem()">Add Item</button>
                         </div>
                         <div id="lineItems">
                             <div class="line-item" data-index="0">
@@ -1459,55 +1485,34 @@
                 <form id="driverSalaryForm" onsubmit="saveDriverSalary(event)">
                     <input type="hidden" id="dsId">
                     
-                    <!-- 1-Click Primary Driver Selection Cards with Checkboxes (Kumar, Thanda Padi) -->
+                    <!-- 1-Click Primary Driver Selection Cards with Checkboxes -->
                     <div class="ds-primary-drivers-section">
                         <label class="ds-section-label" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;">
-                            <span>
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.8" style="vertical-align:middle;margin-right:4px;"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-                                Click Checkbox to Add Driver Name
-                            </span>
-                            <span class="ds-label-hint">Kumar • Thanda Padi</span>
+                            <span>Select Driver or Enter Name</span>
+                            <span class="ds-label-hint" id="dsLabelDriverNames">Kumar • Thanda Padi</span>
                         </label>
-                        <div class="ds-primary-drivers-grid">
-                            <div class="driver-checkbox-card" id="cardDriverKumar" onclick="onDriverCardClick('Kumar', event)">
-                                <div class="driver-card-checkbox-box">
-                                    <input type="checkbox" id="chkDriverKumar" class="driver-select-chk-input" onclick="event.stopPropagation()" onchange="onDriverCheckboxToggle('Kumar', this.checked)">
-                                    <span class="custom-driver-chk-ui">
-                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3.5">
-                                            <polyline points="20 6 9 17 4 12"/>
-                                        </svg>
-                                    </span>
-                                </div>
-                                <div class="driver-card-avatar avatar-kumar">K</div>
-                                <div class="driver-card-info">
-                                    <span class="driver-card-name" style="color:#000000;font-weight:800;">Kumar</span>
-                                    <span class="driver-card-role">Fleet Driver</span>
-                                </div>
-                            </div>
-                            <div class="driver-checkbox-card" id="cardDriverThandaPadi" onclick="onDriverCardClick('Thanda Padi', event)">
-                                <div class="driver-card-checkbox-box">
-                                    <input type="checkbox" id="chkDriverThandaPadi" class="driver-select-chk-input" onclick="event.stopPropagation()" onchange="onDriverCheckboxToggle('Thanda Padi', this.checked)">
-                                    <span class="custom-driver-chk-ui">
-                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3.5">
-                                            <polyline points="20 6 9 17 4 12"/>
-                                        </svg>
-                                    </span>
-                                </div>
-                                <div class="driver-card-avatar avatar-thandapadi">T</div>
-                                <div class="driver-card-info">
-                                    <span class="driver-card-name" style="color:#000000;font-weight:800;">Thanda Padi</span>
-                                    <span class="driver-card-role">Fleet Driver</span>
-                                </div>
-                            </div>
-                        </div>
+                        <div class="ds-primary-drivers-grid" id="dsPrimaryDriversGrid"></div>
                         
                         <!-- Selected Driver / Custom Driver Input -->
                         <div class="form-group" style="margin-top:12px;margin-bottom:0;">
                             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-                                <label style="font-size:12px;margin:0;">Driver Name</label>
+                                <label style="font-size:12px;margin:0;">Driver / Employee Name</label>
                                 <span style="font-size:11px;color:var(--text-muted);">Selected or type custom</span>
                             </div>
-                            <input type="text" id="dsDriverName" placeholder="Enter or click driver above" required oninput="onDsDriverNameTyped(this.value)">
+                            <input type="text" id="dsDriverName" list="dsDriverSuggestions" placeholder="Enter or click employee above" required oninput="onDsDriverNameTyped(this.value)">
+                            <datalist id="dsDriverSuggestions"></datalist>
+                        </div>
+
+                        <!-- Employee WhatsApp / Phone Number -->
+                        <div class="form-group" style="margin-top:12px;margin-bottom:0;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:8px;">
+                                <label for="dsDriverPhone" style="font-size:12px;margin:0;">Employee WhatsApp / Phone Number</label>
+                                <span id="dsPhoneSavedHint" class="ds-phone-hint">Auto-saved per employee</span>
+                            </div>
+                            <div class="ds-phone-input-wrap">
+                                <span class="ds-phone-prefix">💬</span>
+                                <input type="tel" id="dsDriverPhone" placeholder="e.g. 9876543210 or +91 9876543210" autocomplete="tel" inputmode="tel" oninput="onDsDriverPhoneInput(this.value)">
+                            </div>
                         </div>
                     </div>
 
@@ -1569,11 +1574,29 @@
                         <textarea id="dsNotes" placeholder="e.g., Local run wage, Kumbakonam route allowance..." rows="2"></textarea>
                     </div>
 
-                    <div class="modal-actions" style="display:flex;justify-content:space-between;align-items:center;">
-                        <button type="button" id="dsDeleteBtn" class="btn-secondary-app" style="display:none;color:var(--red);border-color:rgba(239,68,68,0.4);" onclick="deleteCurrentDriverSalary()">🗑️ Delete</button>
+                    <!-- Auto-send WhatsApp Notification Bar -->
+                    <div class="wa-autosend-box">
+                        <label class="wa-autosend-toggle" for="dsAutoSendWhatsApp">
+                            <input type="checkbox" id="dsAutoSendWhatsApp" checked onchange="updateDsSubmitButtonLabel()">
+                            <span class="wa-autosend-text">
+                                <strong>Auto-send WhatsApp notification on Save</strong>
+                                <small id="dsWaSubtext">Automatically message employee that salary has been added</small>
+                            </span>
+                        </label>
+                        <div class="wa-autosend-meta">
+                            <span id="dsWaModeBadge" class="wa-mode-badge">Instant WhatsApp</span>
+                            <button type="button" class="btn-wa-config-mini" onclick="openWhatsAppConfigModal()" title="Configure automatic WhatsApp delivery mode">⚙️ Setup</button>
+                        </div>
+                    </div>
+
+                    <div class="modal-actions" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <div style="display:flex;gap:8px;align-items:center;">
+                            <button type="button" id="dsDeleteBtn" class="btn-secondary-app" style="display:none;color:var(--red);border-color:rgba(239,68,68,0.4);" onclick="deleteCurrentDriverSalary()">🗑️ Delete</button>
+                            <button type="button" id="dsResendWaBtn" class="btn-salary-wa" style="display:none;" onclick="resendCurrentSalaryWhatsApp()">💬 Send WA</button>
+                        </div>
                         <div style="display:flex;gap:10px;margin-left:auto;">
                             <button type="button" class="btn-secondary-app" onclick="closeDriverSalaryModal()">Cancel</button>
-                            <button type="submit" class="btn-primary-app" style="background:linear-gradient(135deg, #10B981, #059669);border-color:rgba(16,185,129,0.5);">Save Driver Salary</button>
+                            <button type="submit" id="dsSubmitBtn" class="btn-primary-app" style="background:linear-gradient(135deg, #10B981, #059669);border-color:rgba(16,185,129,0.5);">Save Driver Salary</button>
                         </div>
                     </div>
                 </form>
@@ -2260,10 +2283,286 @@
         </div>
     </div>
 
+    <!-- Admin Add/Edit Vehicle Modal -->
+    <div class="modal-overlay" id="adminVehicleModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="adminVehicleModalTitle">Add Fleet Vehicle</h3>
+                <button type="button" class="modal-close" onclick="closeAdminVehicleModal()">✕</button>
+            </div>
+            <div class="modal-body">
+                <form id="adminVehicleForm" onsubmit="saveAdminVehicle(event)">
+                    <input type="hidden" id="avId">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="avName">Vehicle Model / Name</label>
+                            <input type="text" id="avName" placeholder="e.g. TATA ACE, DOST+" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="avNumber">Registration Number</label>
+                            <input type="text" id="avNumber" placeholder="e.g. TN68C6003" required oninput="this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, '')">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="avType">Vehicle Category</label>
+                            <select id="avType">
+                                <option value="TATA ACE">TATA ACE (Mini Truck)</option>
+                                <option value="DOST+">DOST+ (LCV)</option>
+                                <option value="BOLERO PICKUP">Bolero Pickup</option>
+                                <option value="BADA DOST">Bada Dost</option>
+                                <option value="CONTAINER">Closed Container</option>
+                                <option value="OTHER">Other Commercial Vehicle</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="avStatus">Status</label>
+                            <select id="avStatus">
+                                <option value="active">Active (On Duty)</option>
+                                <option value="maintenance">Maintenance / Off Duty</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="avColor">Tag Accent Color</label>
+                        <select id="avColor">
+                            <option value="#E85D04">Transport Orange</option>
+                            <option value="#2563EB">Steel Blue</option>
+                            <option value="#059669">Emerald Green</option>
+                            <option value="#7C3AED">Royal Purple</option>
+                            <option value="#475569">Charcoal Slate</option>
+                        </select>
+                    </div>
+                    <div class="modal-actions" style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+                        <button type="button" class="btn-secondary-app" onclick="closeAdminVehicleModal()">Cancel</button>
+                        <button type="submit" class="btn-primary-app">Save Vehicle</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Admin Add/Edit Driver Modal -->
+    <div class="modal-overlay" id="adminDriverModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="adminDriverModalTitle">Add Driver / Employee</h3>
+                <button type="button" class="modal-close" onclick="closeAdminDriverModal()">✕</button>
+            </div>
+            <div class="modal-body">
+                <form id="adminDriverForm" onsubmit="saveAdminDriver(event)">
+                    <input type="hidden" id="adId">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="adName">Driver / Staff Name</label>
+                            <input type="text" id="adName" placeholder="e.g. Kumar, Karthik" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="adPhone">WhatsApp / Mobile Number</label>
+                            <input type="tel" id="adPhone" placeholder="e.g. 9876543210" inputmode="tel">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="adRole">Role</label>
+                            <select id="adRole">
+                                <option value="Fleet Driver">Fleet Driver</option>
+                                <option value="Senior Driver">Senior Driver</option>
+                                <option value="Owner-Driver">Owner-Driver</option>
+                                <option value="Helper / Loader">Helper / Loader</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="adVehicleId">Default Assigned Vehicle</label>
+                            <select id="adVehicleId">
+                                <option value="">Any / Unassigned</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="adLicense">Driving License (Optional)</label>
+                            <input type="text" id="adLicense" placeholder="e.g. TN68 20180001234">
+                        </div>
+                        <div class="form-group">
+                            <label for="adStatus">Status</label>
+                            <select id="adStatus">
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="modal-actions" style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+                        <button type="button" class="btn-secondary-app" onclick="closeAdminDriverModal()">Cancel</button>
+                        <button type="submit" class="btn-primary-app">Save Driver</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Manual Customer Booking Modal (Stays on Bookings Page) -->
+    <div class="modal-overlay" id="manualBookingModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>New Customer Booking</h3>
+                <button type="button" class="modal-close" onclick="closeManualBookingModal()">✕</button>
+            </div>
+            <div class="modal-body">
+                <form id="manualBookingForm" onsubmit="saveManualBooking(event)">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="mbCustName">Customer Name</label>
+                            <input type="text" id="mbCustName" placeholder="Customer full name" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="mbCustPhone">Phone Number</label>
+                            <input type="tel" id="mbCustPhone" placeholder="e.g. 9876543210" inputmode="tel" required>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="mbPickup">Pickup Location (From)</label>
+                            <input type="text" id="mbPickup" value="Kumbakonam" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="mbDrop">Drop Location (To)</label>
+                            <input type="text" id="mbDrop" placeholder="Destination" required>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="mbDate">Booking Date</label>
+                            <input type="date" id="mbDate" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="mbTime">Pickup Time</label>
+                            <input type="text" id="mbTime" placeholder="e.g. 10:00 AM" value="Anytime">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="mbVehicle">Vehicle Type</label>
+                            <select id="mbVehicle">
+                                <option value="Tata Ace">Tata Ace</option>
+                                <option value="Dost+">Dost+</option>
+                                <option value="Pickup">Pickup</option>
+                                <option value="Container">Container</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="mbAmount">Estimated Fare (₹)</label>
+                            <input type="number" id="mbAmount" placeholder="0" min="0" step="1">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="mbGoods">Goods / Notes</label>
+                        <textarea id="mbGoods" placeholder="Household goods, boxes, special instructions..." rows="2"></textarea>
+                    </div>
+                    <div class="modal-actions" style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+                        <button type="button" class="btn-secondary-app" onclick="closeManualBookingModal()">Cancel</button>
+                        <button type="submit" class="btn-primary-app">Save Booking</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- WhatsApp Automation Settings Modal -->
+    <div class="modal-overlay" id="whatsappConfigModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>💬 WhatsApp Salary Alert Settings</h3>
+                <button type="button" class="modal-close" onclick="closeWhatsAppConfigModal()">✕</button>
+            </div>
+            <div class="modal-body">
+                <form id="whatsappConfigForm" onsubmit="saveWhatsAppConfigForm(event)">
+                    <div class="wa-config-banner">
+                        <strong>How automatic WhatsApp delivery works</strong>
+                        <p id="waConfigModeExplainer">By default, saving a salary with a phone number immediately opens WhatsApp with the pre-filled message ready to send (zero API keys needed). For fully silent background delivery, connect your backend server, Webhook gateway, or Meta WhatsApp Cloud API below.</p>
+                    </div>
+
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label for="waProviderSelect">Delivery Mode</label>
+                            <select id="waProviderSelect" onchange="toggleWhatsAppProviderFields(this.value)">
+                                <option value="wa_link">Instant WhatsApp (wa.me — Turnkey)</option>
+                                <option value="webhook">Custom Webhook / Gateway API</option>
+                                <option value="meta">Meta WhatsApp Cloud API</option>
+                                <option value="server">Node Backend Server (/api/whatsapp)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="waCountryCode">Default Country Code</label>
+                            <input type="text" id="waCountryCode" placeholder="91" value="91" maxlength="4">
+                        </div>
+                    </div>
+
+                    <!-- Meta Cloud API Fields -->
+                    <div id="waMetaFields" style="display:none;">
+                        <div class="form-group">
+                            <label for="waMetaPhoneId">Meta Phone Number ID</label>
+                            <input type="text" id="waMetaPhoneId" placeholder="e.g. 123456789012345">
+                        </div>
+                        <div class="form-group">
+                            <label for="waMetaToken">Meta Permanent / System Access Token (Stored locally only)</label>
+                            <input type="password" id="waMetaToken" placeholder="EAA..." autocomplete="off">
+                        </div>
+                        <div class="form-grid-2">
+                            <div class="form-group">
+                                <label for="waMetaTemplate">Approved Template Name (Optional)</label>
+                                <input type="text" id="waMetaTemplate" placeholder="Leave blank for text message">
+                            </div>
+                            <div class="form-group">
+                                <label for="waMetaLang">Template Language</label>
+                                <input type="text" id="waMetaLang" placeholder="en" value="en">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Webhook Gateway Fields -->
+                    <div id="waWebhookFields" style="display:none;">
+                        <div class="form-group">
+                            <label for="waWebhookUrl">Webhook POST URL</label>
+                            <input type="url" id="waWebhookUrl" placeholder="https://your-gateway.example.com/send-whatsapp">
+                        </div>
+                        <div class="form-group">
+                            <label for="waWebhookSecret">Authorization / API Key Header Value (Optional, local only)</label>
+                            <input type="password" id="waWebhookSecret" placeholder="Bearer token or API key" autocomplete="off">
+                        </div>
+                    </div>
+
+                    <!-- Node Server Backend Fields -->
+                    <div id="waServerFields" style="display:none;">
+                        <div class="form-group">
+                            <label for="waServerUrl">Backend Server URL (Leave blank if app runs on Node server)</label>
+                            <input type="text" id="waServerUrl" placeholder="e.g. https://api.srimoorthytransport.in">
+                        </div>
+                        <div id="waServerStatusPill" class="wa-server-status-note">Uses server .env credentials (META_WA_* / TWILIO_* / WHATSAPP_WEBHOOK_URL)</div>
+                    </div>
+
+                    <!-- Test Section -->
+                    <div class="wa-test-box">
+                        <label for="waTestPhone" style="font-size:12px;font-weight:700;display:block;margin-bottom:6px;">Quick Test Delivery</label>
+                        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                            <input type="tel" id="waTestPhone" placeholder="Enter test WhatsApp number" style="flex:1;min-width:170px;">
+                            <button type="button" class="btn-secondary-app" onclick="testWhatsAppDispatch()">🧪 Test Send</button>
+                        </div>
+                    </div>
+
+                    <div class="modal-actions" style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+                        <button type="button" class="btn-secondary-app" onclick="closeWhatsAppConfigModal()">Cancel</button>
+                        <button type="submit" class="btn-primary-app">Save WhatsApp Settings</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
     <!-- Toast -->
     <div class="toast-container" id="toastContainer"></div>
 
-    <script src="app.js?v=65" defer></script>
+    <script src="app.js?v=70" defer></script>
 </body>
 </html>
 

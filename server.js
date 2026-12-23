@@ -495,6 +495,281 @@ app.delete('/api/bookings/:id', async (req, res) => {
     }
 });
 
+/**
+ * WhatsApp Phone & Message Formatting Helpers
+ */
+function normalizeWhatsAppDigits(phone, defaultCountryCode = '91') {
+    const raw = String(phone || '').trim();
+    if (!raw) return '';
+    const hasExplicitPlus = raw.startsWith('+') || raw.startsWith('00');
+    let digits = raw.replace(/\D/g, '');
+    if (!digits) return '';
+
+    if (raw.startsWith('00')) {
+        digits = digits.slice(2);
+    } else if (!hasExplicitPlus) {
+        digits = digits.replace(/^0+/, '');
+        if (digits.length === 10) {
+            digits = `${String(defaultCountryCode || '91').replace(/\D/g, '') || '91'}${digits}`;
+        }
+    }
+    return (digits.length >= 10 && digits.length <= 15) ? digits : '';
+}
+
+function buildSalaryWhatsAppMessage({ driverName, amount, date, status, vehicleLabel, notes }) {
+    const formattedAmount = `₹${Number(amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+    const formattedDate = date
+        ? new Date(date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+        : new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    const statusLabel = String(status || 'paid').toLowerCase() === 'unpaid' ? 'Pending (Unpaid)' : 'Paid';
+
+    const lines = [
+        '*Sri Moorthy Transport*',
+        `Hello ${driverName || 'Employee'},`,
+        'Your salary has been added!',
+        '',
+        `*Amount:* ${formattedAmount}`,
+        `*Date:* ${formattedDate}`,
+        `*Status:* ${statusLabel}`
+    ];
+    if (vehicleLabel) lines.push(`*Vehicle:* ${vehicleLabel}`);
+    if (notes) lines.push(`*Notes:* ${notes}`);
+    lines.push('', 'Thank you!', 'www.srimoorthytransport.in');
+    return lines.join('\n');
+}
+
+function resolveWhatsAppConfig(overrideConfig = {}) {
+    const provider = (overrideConfig.provider || process.env.WHATSAPP_PROVIDER || '').trim().toLowerCase();
+    return {
+        provider,
+        defaultCountryCode: overrideConfig.defaultCountryCode || process.env.WHATSAPP_DEFAULT_COUNTRY_CODE || '91',
+        phoneNumberId: overrideConfig.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID || '',
+        accessToken: overrideConfig.accessToken || process.env.WHATSAPP_ACCESS_TOKEN || '',
+        templateName: overrideConfig.templateName || process.env.WHATSAPP_TEMPLATE_NAME || '',
+        templateLang: overrideConfig.templateLang || process.env.WHATSAPP_TEMPLATE_LANG || 'en',
+        webhookUrl: overrideConfig.webhookUrl || process.env.WHATSAPP_WEBHOOK_URL || '',
+        webhookAuth: overrideConfig.webhookAuth || process.env.WHATSAPP_WEBHOOK_AUTH || '',
+        twilioSid: process.env.TWILIO_ACCOUNT_SID || '',
+        twilioToken: process.env.TWILIO_AUTH_TOKEN || '',
+        twilioFrom: process.env.TWILIO_WHATSAPP_FROM || ''
+    };
+}
+
+/**
+ * GET /api/whatsapp/status
+ * Reports whether automated server-side WhatsApp API credentials are configured
+ */
+app.get('/api/whatsapp/status', (req, res) => {
+    const cfg = resolveWhatsAppConfig();
+    const apiConfigured = Boolean(
+        (cfg.phoneNumberId && cfg.accessToken) ||
+        (cfg.twilioSid && cfg.twilioToken && cfg.twilioFrom) ||
+        cfg.webhookUrl
+    );
+    const activeProvider = (cfg.phoneNumberId && cfg.accessToken)
+        ? 'meta'
+        : (cfg.twilioSid && cfg.twilioToken && cfg.twilioFrom)
+            ? 'twilio'
+            : (cfg.webhookUrl ? 'webhook' : 'wa_link');
+
+    res.json({
+        success: true,
+        apiConfigured,
+        provider: activeProvider
+    });
+});
+
+/**
+ * POST /api/whatsapp/send-salary
+ * Sends an automatic WhatsApp salary notification via Meta Cloud API, Twilio, or Custom Webhook,
+ * or returns a formatted wa.me link if no silent API credentials are configured.
+ */
+app.post('/api/whatsapp/send-salary', async (req, res) => {
+    try {
+        const {
+            salaryId,
+            driverName,
+            driverPhone,
+            amount,
+            date,
+            status,
+            vehicleLabel,
+            notes,
+            message,
+            overrideConfig
+        } = req.body || {};
+
+        const cfg = resolveWhatsAppConfig(overrideConfig || {});
+        const digits = normalizeWhatsAppDigits(driverPhone, cfg.defaultCountryCode);
+
+        if (!digits) {
+            return res.status(400).json({
+                success: false,
+                error: 'Valid employee phone number (with 10+ digits) is required.'
+            });
+        }
+
+        const finalMessage = (message && String(message).trim()) || buildSalaryWhatsAppMessage({
+            driverName,
+            amount,
+            date,
+            status,
+            vehicleLabel,
+            notes
+        });
+        const waUrl = `https://wa.me/${digits}?text=${encodeURIComponent(finalMessage)}`;
+
+        let provider = cfg.provider;
+        if (!provider || provider === 'server' || provider === 'auto') {
+            if (cfg.phoneNumberId && cfg.accessToken) provider = 'meta';
+            else if (cfg.twilioSid && cfg.twilioToken && cfg.twilioFrom) provider = 'twilio';
+            else if (cfg.webhookUrl) provider = 'webhook';
+            else provider = 'wa_link';
+        }
+
+        let sentViaApi = false;
+        let providerResponse = null;
+
+        if (provider === 'meta' && cfg.phoneNumberId && cfg.accessToken) {
+            const metaPayload = cfg.templateName
+                ? {
+                    messaging_product: 'whatsapp',
+                    to: digits,
+                    type: 'template',
+                    template: {
+                        name: cfg.templateName,
+                        language: { code: cfg.templateLang || 'en' },
+                        components: [
+                            {
+                                type: 'body',
+                                parameters: [
+                                    { type: 'text', text: String(driverName || 'Employee') },
+                                    { type: 'text', text: `₹${Number(amount || 0).toLocaleString('en-IN')}` },
+                                    { type: 'text', text: String(date || new Date().toISOString().split('T')[0]) },
+                                    { type: 'text', text: String(status || 'paid').toUpperCase() }
+                                ]
+                            }
+                        ]
+                    }
+                }
+                : {
+                    messaging_product: 'whatsapp',
+                    recipient_type: 'individual',
+                    to: digits,
+                    type: 'text',
+                    text: { preview_url: false, body: finalMessage }
+                };
+
+            const metaResp = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(cfg.phoneNumberId)}/messages`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${cfg.accessToken}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(metaPayload)
+            });
+            providerResponse = await metaResp.json().catch(() => ({}));
+            if (!metaResp.ok) {
+                return res.status(502).json({
+                    success: false,
+                    provider: 'meta',
+                    sentViaApi: false,
+                    waUrl,
+                    error: providerResponse?.error?.message || `Meta WhatsApp API error (HTTP ${metaResp.status})`
+                });
+            }
+            sentViaApi = true;
+        } else if (provider === 'twilio' && cfg.twilioSid && cfg.twilioToken && cfg.twilioFrom) {
+            const twilioFrom = cfg.twilioFrom.startsWith('whatsapp:') ? cfg.twilioFrom : `whatsapp:${cfg.twilioFrom}`;
+            const twilioTo = `whatsapp:+${digits}`;
+            const formBody = new URLSearchParams({
+                From: twilioFrom,
+                To: twilioTo,
+                Body: finalMessage
+            });
+            const basicAuth = Buffer.from(`${cfg.twilioSid}:${cfg.twilioToken}`).toString('base64');
+            const twilioResp = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(cfg.twilioSid)}/Messages.json`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Basic ${basicAuth}`,
+                    'Content-Type': 'application/x-www-form-urlencoded'
+                },
+                body: formBody.toString()
+            });
+            providerResponse = await twilioResp.json().catch(() => ({}));
+            if (!twilioResp.ok) {
+                return res.status(502).json({
+                    success: false,
+                    provider: 'twilio',
+                    sentViaApi: false,
+                    waUrl,
+                    error: providerResponse?.message || `Twilio WhatsApp API error (HTTP ${twilioResp.status})`
+                });
+            }
+            sentViaApi = true;
+        } else if (provider === 'webhook' && cfg.webhookUrl) {
+            const headers = { 'Content-Type': 'application/json' };
+            if (cfg.webhookAuth) headers['Authorization'] = cfg.webhookAuth;
+            const hookResp = await fetch(cfg.webhookUrl, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                    event: 'salary_added',
+                    company: 'Sri Moorthy Transport',
+                    salaryId: salaryId || null,
+                    driverName: driverName || 'Employee',
+                    phone: digits,
+                    e164Phone: `+${digits}`,
+                    amount: Number(amount) || 0,
+                    date: date || new Date().toISOString().split('T')[0],
+                    status: status || 'paid',
+                    vehicleLabel: vehicleLabel || '',
+                    notes: notes || '',
+                    message: finalMessage
+                })
+            });
+            const rawText = await hookResp.text().catch(() => '');
+            try { providerResponse = JSON.parse(rawText); } catch (_) { providerResponse = rawText; }
+            if (!hookResp.ok) {
+                return res.status(502).json({
+                    success: false,
+                    provider: 'webhook',
+                    sentViaApi: false,
+                    waUrl,
+                    error: `Webhook returned HTTP ${hookResp.status}`
+                });
+            }
+            sentViaApi = true;
+        }
+
+        // Best-effort mark whatsapp_sent in Supabase if salaryId is a valid UUID
+        if (sentViaApi && salaryId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(salaryId))) {
+            try {
+                await supabase
+                    .from('driver_salaries')
+                    .update({
+                        whatsapp_sent: true,
+                        whatsapp_sent_at: new Date().toISOString()
+                    })
+                    .eq('id', salaryId);
+            } catch (_) {}
+        }
+
+        res.json({
+            success: true,
+            provider,
+            sentViaApi,
+            formattedPhone: `+${digits}`,
+            waUrl,
+            message: finalMessage,
+            providerResponse
+        });
+    } catch (err) {
+        console.error('WhatsApp salary dispatch error:', err);
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 // Start listening
 app.listen(PORT, () => {
     console.log(`====================================================`);
